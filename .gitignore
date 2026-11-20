@@ -1,0 +1,41 @@
+# --- secrets ---
+.env
+.env.*
+!.env.example
+*.key
+keystore/
+deployer.json
+
+# --- node ---
+node_modules/
+.pnpm-store/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# --- next.js ---
+.next/
+out/
+.vercel/
+
+# --- foundry ---
+contracts/out/
+contracts/cache/
+contracts/broadcast/*/dry-run/
+contracts/.gas-snapshot.tmp
+
+# --- build artifacts ---
+dist/
+build/
+*.tsbuildinfo
+
+# --- os / editors ---
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# --- scratch ---
+tmp/
+scratch/

@@ -1,0 +1,6 @@
+packages:
+  - "packages/*"
+  - "app"
+# esbuild ships a prebuilt binary and needs its install script to run (tsx depends on it).
+allowBuilds:
+  esbuild: true
