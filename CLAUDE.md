@@ -44,15 +44,22 @@ Re-verify anything above with `pnpm check:network` rather than trusting docs.
 ```bash
 pnpm install
 pnpm check:network [address]   # preflight: asserts chain id + token decimals
-pnpm build:contracts           # forge build --root contracts
-pnpm test:contracts            # forge test --root contracts -vv
+pnpm build:contracts           # forge build --sizes
+pnpm test:contracts            # forge test -vv
 pnpm fmt:contracts             # forge fmt
 pnpm typecheck                 # tsc --noEmit across workspaces
 pnpm dev                       # Next.js app
 ```
 
-OpenZeppelin is resolved from `node_modules` (not a git submodule) via the
-remapping in `foundry.toml` — so `pnpm install` must run before `forge build`.
+**The Foundry root is the repository root, not `contracts/`.** `foundry.toml`
+lives at the top and points `src`/`test`/`script`/`out` into `contracts/`. That
+is deliberate: `forge install` writes to `./lib`, and the OpenZeppelin
+remapping reads from `./node_modules`, so both have to sit under the Foundry
+root. Run `forge` commands from the repo root with no `--root` flag.
+
+`forge-std` is a git submodule (`lib/forge-std`) — clone with
+`--recurse-submodules`. OpenZeppelin comes from npm, so **`pnpm install` must
+run before `forge build`**.
 
 ## Rules from the challenge that affect how we work
 
