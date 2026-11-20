@@ -1,7 +1,7 @@
-<h1 align="center">⟡ PROJECT_NAME</h1>
+<h1 align="center">⟡ Hold8</h1>
 
 <p align="center">
-  <strong>ONE_LINE_PITCH</strong><br/>
+  <strong>Authorize, capture, void — the card-rail primitive stablecoins are missing.</strong><br/>
   Built for <a href="https://qday.io/builder-challenge">Aevum Builder Challenge #1</a> on the Aevum testnet with tUSD8.
 </p>
 
@@ -11,20 +11,44 @@
   <a href="./LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
-> **Status:** scaffold complete, product scope being finalised. See [`docs/IDEAS.md`](./docs/IDEAS.md).
+> **Status:** scope locked, contracts in progress. Design in [`docs/SPEC-PREAUTH.md`](./docs/SPEC-PREAUTH.md).
 > **Testnet only.** tUSD8 is a test token with no value. No tokens are issued or promised.
 
 ---
 
 ## The problem
 
-<!-- TODO: 3–4 sentences. Who is hurting, how much, and why existing rails fail
-     them. Name a concrete user, not "businesses". -->
+Every card payment is really three operations: **authorize** a hold, **capture**
+some or all of it later, or **void** it. Stablecoin rails implement only the last
+step — an irreversible push — and that single missing primitive is why a hotel
+can't take a crypto deposit, a fuel pump can't pre-authorize, a marketplace
+can't hold a buyer's funds while the seller confirms, and an AI agent can't be
+handed a budget it might not fully spend.
+
+`approve()` is not a hold. An allowance doesn't stop the payer from spending the
+same balance a second later, so the "reserved" funds can simply be gone by the
+time the merchant captures.
 
 ## What we built
 
-<!-- TODO: the one flow, end to end. "A merchant does X, an agent does Y, the
-     payer keeps control via Z." -->
+**Hold8** adds authorize / capture / void to tUSD8 on Aevum.
+
+A payer authorizes a hold for a merchant, with a **mandatory expiry**. The funds
+move into the vault, so the reservation is real. The merchant then captures what
+is actually owed — partially, repeatedly, or not at all — and every un-captured
+cent returns to the payer, automatically, when the hold is voided or expires.
+There is **no admin function that can touch a hold**, including the deployer's.
+
+On top of that sits a permission layer: a merchant can issue a **scoped mandate**
+to an autonomous agent — per-capture cap, cumulative cap, hard expiry,
+one-click revocation. A mandated agent can only move money *from a hold its
+merchant already owns* *to that merchant*. It can never pick a destination, open
+a hold, or void one. A leaked agent key cannot steal; at worst it captures what
+the merchant was already owed, up to its cap.
+
+> *"A hotel holds $200 of your tUSD8, charges $140 at checkout, and the rest
+> returns to you on its own — and the agent that charged it could never have
+> taken more than its mandate allowed."*
 
 ## Live deployment
 
@@ -131,28 +155,48 @@ See [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) for the full diagrams.
 |---|---|
 | `contracts/` | Solidity + Foundry tests, scripts, deploy artifacts |
 | `packages/aevum-sdk/` | **Reusable MIT SDK for Aevum** — chain def, tUSD8 helpers, resilient receipts, plain-language errors. Standalone; other builders can `pnpm add` it. |
-| `app/` | Next.js interface |
+| `app/` | Next.js interface — merchant console and payer view |
+| `agent/` | Deterministic capture/keeper agent running under a scoped mandate |
 | `scripts/` | Operational scripts (`check-network.ts`) |
-| `docs/` | Architecture, Aevum reference, demo script, submission checklist |
+| `docs/` | Spec, architecture, Aevum reference, demo script, submission checklist |
 
 ---
 
 ## Tech stack
 
 - **Contracts** — Solidity 0.8.24, Foundry (forge/cast/anvil), OpenZeppelin 5, `evm_version = paris`
-- **SDK / app** — TypeScript 5.7, viem 2, Next.js, pnpm workspaces
+- **Frontend** — Next.js 15 (App Router), wagmi 2 + RainbowKit 2, Tailwind CSS 4, React 19
+- **SDK / agent** — TypeScript 5.7, viem 2, pnpm workspaces
 - **Chain** — Aevum testnet (QDay), EVM-compatible, cdk-erigon validium
 - **CI** — GitHub Actions: `forge fmt --check`, `forge test`, `tsc --noEmit`
 
 ## Security & controls
 
-<!-- TODO once contracts exist. Judging criterion 7 wants all of these named
-     explicitly: least-privilege scopes, session expiry, spend caps, instant
-     revocation, explicit human approval, on-chain audit trail. -->
+| Control | How it's enforced |
+|---|---|
+| **Least privilege** | A mandated agent can only capture *from a hold its merchant owns* *to that merchant*. It cannot choose a destination, open a hold, or void one. |
+| **Spend caps** | Per-capture cap and cumulative lifetime cap, both checked on-chain at every capture. |
+| **Session expiry** | Mandates carry a hard expiry. Holds carry a *mandatory* expiry, bounded by `MAX_HOLD_DURATION` — no indefinite locks. |
+| **Instant revocation** | `revokeMandate(agent)` is unconditional and takes effect in the same block. No merchant or agent cooperation needed. |
+| **Explicit approval** | Every payer action is previewed — amount, counterparty, cap, expiry — before signing, in plain language. |
+| **No admin backdoor** | There is **no** owner function that can move, pause, or redirect a hold. Not even the deployer can touch escrowed funds. |
+| **Auditability** | Every state change emits an event; the UI links each one to its explorer transaction. |
+
+Invariants and the full revert matrix are in [`docs/SPEC-PREAUTH.md`](./docs/SPEC-PREAUTH.md).
 
 ## Roadmap to mainnet
 
-<!-- TODO. QDay mainnet launches in February — tie each item to that date. -->
+QDay mainnet launches in **February**. In priority order:
+
+1. **Gasless authorize** via ERC-2612 `permit`, so a payer signs once instead of
+   approve-then-authorize.
+2. **ERC-4337 smart accounts** for the agent, so mandates become session keys on
+   a smart account rather than vault-local records.
+3. **Multi-token holds** — the primitive is token-agnostic; only the tUSD8
+   constant is not.
+4. **Dispute path** — an optional arbitrator per hold, for marketplace use.
+5. **Settlement batching** for merchants capturing hundreds of holds a day.
+6. **Audit** of `PreAuthVault` before any mainnet deployment holding real value.
 
 ## Contributing & reuse
 

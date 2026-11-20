@@ -8,7 +8,17 @@ A submission for **Aevum Builder Challenge #1** — a stablecoin payment app on
 the **Aevum testnet** (official testnet of QDay.io) using **tUSD8**.
 Deadline **11 Dec, 08:00 UTC**. Judging 12–14 Dec, Demo Day 15 Dec.
 
-Product scope: see `docs/IDEAS.md` (not yet locked — do not assume).
+**Product (locked 20 Nov): `Hold8` — authorize / capture / void for tUSD8.**
+The card-rail primitive stablecoins lack. A payer escrows a hold with a
+mandatory expiry; the merchant captures part or all of it; everything
+un-captured returns to the payer on void, close or expiry. On top sits a scoped
+agent mandate (per-capture cap, cumulative cap, hard expiry, instant
+revocation). Agent is a **deterministic** TypeScript worker, not an LLM.
+
+Read `docs/SPEC-PREAUTH.md` before touching `contracts/` — it holds the state
+machine, storage layout, invariants and the full revert matrix. Rationale for
+choosing this over the crowded invoice/paylink/streaming space is in
+`docs/IDEAS.md`.
 
 ## Hard facts — do not "fix" these
 
