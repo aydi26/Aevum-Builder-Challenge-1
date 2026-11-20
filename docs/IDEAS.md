@@ -1,5 +1,14 @@
 # Idea selection — landscape scan + shortlist
 
+> ## ✅ DECIDED (20 Nov): **Option A — Auth / Capture / Void**, shipped as **Hold8**,
+> with option C (scoped agent mandates) as the permission layer underneath, and a
+> **deterministic** agent performing autonomous captures inside its mandate.
+> Frontend: Next.js + wagmi/RainbowKit.
+>
+> The rest of this document is kept as the rationale — it is the answer to
+> "why this and not the obvious thing", which is exactly what criterion 4 asks.
+
+
 Judging criterion 4 is explicit: *"A distinct, non-derivative approach that goes
 beyond standard templates, **sample tracks**, and **existing hackathon
 submissions**."* So the official track list is a map of what **not** to build
@@ -98,5 +107,3 @@ and a reusable SDK + contract standard for the ecosystem (8).
 Demo narrative in one line: *"A hotel holds $200 of your tUSD8, charges $140 at
 checkout, and the rest returns to you automatically — and the agent that did it
 could never have taken more than its mandate allowed."*
-
-> **Nothing is locked.** Decide, write it at the top of `README.md`, then build.
