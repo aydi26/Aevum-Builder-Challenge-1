@@ -3,9 +3,12 @@ import {
   createWalletClient,
   http,
   type Account,
+  type Chain,
   type Hash,
+  type HttpTransport,
   type PublicClient,
   type TransactionReceipt,
+  type WalletClient,
 } from "viem";
 import {privateKeyToAccount} from "viem/accounts";
 import {AEVUM_RPC_URL, aevumTestnet} from "./chain.js";
@@ -20,7 +23,11 @@ export type AevumWalletClient = ReturnType<typeof createAevumWalletClient>;
  */
 export const DEFAULT_POLLING_INTERVAL = 2_000;
 
-export function createAevumPublicClient(rpcUrl: string = AEVUM_RPC_URL) {
+// Return types are annotated rather than inferred: viem's inferred client types
+// cannot be named across a pnpm symlink during declaration emit (TS2742).
+export function createAevumPublicClient(
+  rpcUrl: string = AEVUM_RPC_URL,
+): PublicClient<HttpTransport, Chain> {
   return createPublicClient({
     chain: aevumTestnet,
     // `retryCount` matters: a public testnet RPC will drop the occasional
@@ -30,7 +37,10 @@ export function createAevumPublicClient(rpcUrl: string = AEVUM_RPC_URL) {
   });
 }
 
-export function createAevumWalletClient(privateKey: `0x${string}`, rpcUrl: string = AEVUM_RPC_URL) {
+export function createAevumWalletClient(
+  privateKey: `0x${string}`,
+  rpcUrl: string = AEVUM_RPC_URL,
+): WalletClient<HttpTransport, Chain, Account> {
   const account: Account = privateKeyToAccount(privateKey);
   return createWalletClient({
     account,

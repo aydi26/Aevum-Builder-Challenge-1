@@ -1,4 +1,4 @@
-import {defineChain} from "viem";
+import {defineChain, type Chain} from "viem";
 
 /**
  * Aevum Testnet — the official testnet of QDay.io.
@@ -10,7 +10,10 @@ import {defineChain} from "viem";
  * endpoint, so every subscription in this codebase is HTTPS polling. Adding a
  * `ws://` guess here would make viem silently prefer a dead transport.
  */
-export const aevumTestnet = defineChain({
+// The explicit `Chain` annotation is load-bearing: without it, TS cannot name
+// the inferred type when emitting declarations from a pnpm-symlinked viem
+// (TS2742), and `pnpm build` fails for consumers of this package.
+export const aevumTestnet: Chain = defineChain({
   id: 44005,
   name: "Aevum Testnet",
   nativeCurrency: {
