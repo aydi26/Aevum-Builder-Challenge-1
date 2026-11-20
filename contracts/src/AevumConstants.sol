@@ -8,6 +8,9 @@ pragma solidity 0.8.24;
 ///      `1 ether` for a tUSD8 amount overstates it by 10^12 — the most common bug in
 ///      this challenge. Always go through {toUnits} or {ONE_TUSD8}.
 library AevumConstants {
+    /// @notice Thrown when a cents component is not in the range [0, 99].
+    error CentsOutOfRange(uint256 cents);
+
     /// @notice Aevum testnet chain id.
     uint256 internal constant CHAIN_ID = 44005;
 
@@ -25,7 +28,7 @@ library AevumConstants {
     /// @param cents Hundredths of a unit, 0-99 (e.g. 34 for $12.34).
     /// @return Base-unit amount suitable for ERC-20 calls.
     function toUnits(uint256 whole, uint256 cents) internal pure returns (uint256) {
-        require(cents < 100, "AevumConstants: cents > 99");
+        if (cents > 99) revert CentsOutOfRange(cents);
         return whole * ONE_TUSD8 + cents * (ONE_TUSD8 / 100);
     }
 }

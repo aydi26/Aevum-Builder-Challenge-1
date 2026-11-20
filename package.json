@@ -12,13 +12,15 @@
     "check:network": "tsx scripts/check-network.ts",
     "build": "pnpm -r build",
     "test": "pnpm test:contracts && pnpm -r --if-present test",
-    "test:contracts": "forge test --root contracts -vv",
-    "fmt:contracts": "forge fmt --root contracts",
-    "build:contracts": "forge build --root contracts",
+    "test:contracts": "forge test -vv",
+    "fmt:contracts": "forge fmt",
+    "fmt:check": "forge fmt --check",
+    "build:contracts": "forge build --sizes",
     "dev": "pnpm --filter @aevum/app dev",
-    "typecheck": "pnpm -r --if-present typecheck"
+    "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r --if-present typecheck"
   },
   "devDependencies": {
+    "@types/node": "^22.10.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   },

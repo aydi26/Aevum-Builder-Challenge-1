@@ -35,13 +35,13 @@ jobs:
           version: stable
 
       - name: Format check
-        run: forge fmt --check --root contracts
+        run: forge fmt --check
 
       - name: Build
-        run: forge build --root contracts --sizes
+        run: forge build --sizes
 
       - name: Test
-        run: forge test --root contracts -vvv
+        run: forge test -vvv
         env:
           FOUNDRY_PROFILE: ci
 
