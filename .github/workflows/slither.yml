@@ -1,0 +1,111 @@
+name: Slither
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  slither:
+    name: Slither (static analysis)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Required by codeql-action/upload-sarif to write into the repository's
+      # code-scanning database. Not granted on pull requests from forks, which
+      # is why the upload step tolerates failure.
+      security-events: write
+    steps:
+      # actions/checkout — lib/forge-std is a submodule; crytic-compile shells
+      # out to `forge build`, which needs it.
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      # pnpm/action-setup — installs pnpm.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      # actions/setup-node — Node 20 + pnpm store cache.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      # OpenZeppelin lives in node_modules and is reached through the
+      # foundry.toml remapping, so install before anything compiles.
+      - run: pnpm install --frozen-lockfile
+
+      # Hold8 does not exist yet. Until it does there is nothing to analyse and
+      # Slither would either no-op or error on an empty source set, so skip
+      # cleanly rather than leaving a permanently red workflow.
+      - name: Count Solidity sources
+        id: sources
+        run: |
+          set -euo pipefail
+          count=$(find contracts/src -name '*.sol' -type f 2>/dev/null | wc -l | tr -d ' ')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "Found $count Solidity source file(s) under contracts/src."
+
+      # crytic/slither-action — runs Slither via crytic-compile. `target` is the
+      # repository root because that is the Foundry root (foundry.toml lives at
+      # the top and points src/out into contracts/); pointing it at
+      # contracts/src would bypass the remappings and fail to resolve imports.
+      # The report is narrowed back down to contracts/src by `filter_paths` in
+      # slither.config.json, which also sets `foundry_out_directory` because
+      # crytic-compile defaults to ./out while foundry.toml writes artifacts to
+      # ./contracts/out — without it, Slither finds no build-info and bails.
+      #
+      # continue-on-error while the contract is still being written: a findings
+      # list is advisory input to review, not a merge gate, and `fail-on: none`
+      # plus this flag keeps a first-run environment hiccup from blocking work.
+      # Flip to `fail-on: high` once Hold8 is feature-complete.
+      - name: Run Slither
+        id: slither
+        if: steps.sources.outputs.count != '0'
+        continue-on-error: true
+        uses: crytic/slither-action@v0
+        with:
+          target: .
+          slither-config: slither.config.json
+          sarif: results.sarif
+          fail-on: none
+
+      # github/codeql-action/upload-sarif — publishes the findings to the
+      # Security > Code scanning tab. Tolerates failure: fork PRs do not get
+      # security-events: write, and code scanning is unavailable on private
+      # repos without GitHub Advanced Security.
+      - name: Upload SARIF to code scanning
+        if: steps.slither.outcome == 'success' && steps.slither.outputs.sarif != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: ${{ steps.slither.outputs.sarif }}
+          category: slither
+
+      - name: Note result in the job summary
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo '## Slither'
+            echo
+            if [ '${{ steps.sources.outputs.count }}' = '0' ]; then
+              echo 'Skipped — no Solidity sources under `contracts/src` yet.'
+            else
+              echo 'Outcome: `${{ steps.slither.outcome }}`. Findings are published to'
+              echo '**Security -> Code scanning** (category `slither`) when the upload succeeds.'
+              echo
+              echo 'Advisory for now: `fail-on: none` + `continue-on-error`. Promote to a'
+              echo 'merge gate (`fail-on: high`) once Hold8 is feature-complete.'
+            fi
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
