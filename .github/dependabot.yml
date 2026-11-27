@@ -1,0 +1,106 @@
+# Dependabot keeps the dependency surface current without generating noise:
+# minor and patch bumps are grouped into a single weekly PR per ecosystem, and
+# majors come through individually because they need reading.
+#
+# Note on npm entries: this is a pnpm workspace, so each package.json gets its
+# own entry. Dependabot resolves against the single root pnpm-lock.yaml.
+version: 2
+
+updates:
+  # --- npm: workspace root (Foundry's OpenZeppelin, viem, tsx, typescript) ---
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "build(deps)"
+      prefix-development: "build(deps-dev)"
+    groups:
+      root-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # @openzeppelin/contracts is consumed by Solidity through the foundry.toml
+      # remapping. A major bump is a contract-level migration, not a dep bump.
+      - dependency-name: "@openzeppelin/contracts"
+        update-types: [version-update:semver-major]
+
+  # --- npm: Next.js demo app ---
+  - package-ecosystem: npm
+    directory: "/app"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "build(deps)"
+      prefix-development: "build(deps-dev)"
+    groups:
+      app-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # --- npm: the reusable SDK (criterion 8 — other builders install this) ---
+  - package-ecosystem: npm
+    directory: "/packages/aevum-sdk"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "build(deps)"
+      prefix-development: "build(deps-dev)"
+    groups:
+      sdk-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # --- pip: the pinned Slither in .github/requirements-slither.txt. A static
+  #     analyser is only worth running if it knows about current detectors. ---
+  - package-ecosystem: pip
+    directory: "/.github"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci(deps)"
+
+  # --- GitHub Actions: third-party actions are pinned to major tags, so this
+  #     is how we learn about a new major (and about deprecations). ---
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci(deps)"
+    groups:
+      actions-minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  # --- Git submodules: lib/forge-std ---
+  - package-ecosystem: gitsubmodule
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "build(deps)"
