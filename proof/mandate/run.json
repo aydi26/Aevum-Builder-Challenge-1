@@ -1,0 +1,92 @@
+[
+  {
+    "n": 1,
+    "scenario": "Agent captures inside its caps",
+    "outcome": "CAPTURED",
+    "errorName": null,
+    "hash": "0x5435965323023ed3dd62b8beb6900ad548e2650fc022cbeb20d9e783d16ef6ed",
+    "gasUsed": "89005",
+    "blockNumber": "4265644",
+    "explorer": "https://explorer-test.qday.info/tx/0x5435965323023ed3dd62b8beb6900ad548e2650fc022cbeb20d9e783d16ef6ed"
+  },
+  {
+    "n": 2,
+    "scenario": "Over the per-capture cap",
+    "outcome": "REVERTED",
+    "errorName": "ExceedsPerCaptureCap",
+    "hash": "0x51493e2b1edfeb3768c9db8f1eadebaf35ce7ad17427955cfcb4286f45979333",
+    "gasUsed": "36814",
+    "blockNumber": "4265646",
+    "explorer": "https://explorer-test.qday.info/tx/0x51493e2b1edfeb3768c9db8f1eadebaf35ce7ad17427955cfcb4286f45979333"
+  },
+  {
+    "n": 3,
+    "scenario": "Over the cumulative cap",
+    "outcome": "REVERTED",
+    "errorName": "ExceedsTotalCap",
+    "hash": "0xd605bf7864b0a5b5f1b9b511dc4649dece35e164269dcefbde3bcbb1c53d35f8",
+    "gasUsed": "37281",
+    "blockNumber": "4265649",
+    "explorer": "https://explorer-test.qday.info/tx/0xd605bf7864b0a5b5f1b9b511dc4649dece35e164269dcefbde3bcbb1c53d35f8"
+  },
+  {
+    "n": 4,
+    "scenario": "The payer captures their own hold",
+    "outcome": "REVERTED",
+    "errorName": "NotAuthorizedToCapture",
+    "hash": "0x6f4443f47c5f887efeb9e4f0e0847a3eef4e1937b500dcb78ef13fb88fc58a1c",
+    "gasUsed": "34225",
+    "blockNumber": "4265653",
+    "explorer": "https://explorer-test.qday.info/tx/0x6f4443f47c5f887efeb9e4f0e0847a3eef4e1937b500dcb78ef13fb88fc58a1c"
+  },
+  {
+    "n": 5,
+    "scenario": "Agent tries to void the hold",
+    "outcome": "REVERTED",
+    "errorName": "NotMerchant",
+    "hash": "0xf0c228a68ec04f1dd4043fb606c66c46f89114c262d561160762f004a8ee0784",
+    "gasUsed": "31172",
+    "blockNumber": "4265657",
+    "explorer": "https://explorer-test.qday.info/tx/0xf0c228a68ec04f1dd4043fb606c66c46f89114c262d561160762f004a8ee0784"
+  },
+  {
+    "n": 6,
+    "scenario": "Agent tries captureAndClose",
+    "outcome": "REVERTED",
+    "errorName": "AgentMayNotClose",
+    "hash": "0xebdf8a67459c9a24dd69fe21e7a521378dd6f8662dda35b3d2f3eba689b2971c",
+    "gasUsed": "31802",
+    "blockNumber": "4265661",
+    "explorer": "https://explorer-test.qday.info/tx/0xebdf8a67459c9a24dd69fe21e7a521378dd6f8662dda35b3d2f3eba689b2971c"
+  },
+  {
+    "n": 7,
+    "scenario": "After the mandate expires",
+    "outcome": "REVERTED",
+    "errorName": "MandateHasExpired",
+    "hash": "0x1bf57655e9c07a6042285209ba31d9322962f813abfaee45912d1f3edd908a11",
+    "gasUsed": "34702",
+    "blockNumber": "4265713",
+    "explorer": "https://explorer-test.qday.info/tx/0x1bf57655e9c07a6042285209ba31d9322962f813abfaee45912d1f3edd908a11"
+  },
+  {
+    "n": 8,
+    "scenario": "After revocation",
+    "outcome": "REVERTED",
+    "errorName": "MandateIsRevoked",
+    "hash": "0x676671ad6ac9a9a6b6d3dd3ae0d759cfed4a871a9620ec186b7cc389d22f09bb",
+    "gasUsed": "34377",
+    "blockNumber": "4265721",
+    "explorer": "https://explorer-test.qday.info/tx/0x676671ad6ac9a9a6b6d3dd3ae0d759cfed4a871a9620ec186b7cc389d22f09bb"
+  },
+  {
+    "n": 9,
+    "scenario": "Fresh mandate, capture works again",
+    "outcome": "CAPTURED",
+    "errorName": null,
+    "hash": "0x819680a7852bb0ecf8b23513fe1b2a0f0bf04a1a6cc9328f6aa744ee7335937d",
+    "gasUsed": "89005",
+    "blockNumber": "4265728",
+    "explorer": "https://explorer-test.qday.info/tx/0x819680a7852bb0ecf8b23513fe1b2a0f0bf04a1a6cc9328f6aa744ee7335937d"
+  }
+]

@@ -113,6 +113,10 @@ Options
   --min-capture=<tUSD8>     skip captures below this. Default 0.01.
   --max-capture=<tUSD8>     self-imposed ceiling per capture, below the on-chain cap.
   --no-sweep                do not reclaim expired holds.
+  --sweep-only              reclaim expired holds and never capture. Needs no
+                            mandate at all: reclaim is permissionless and pays
+                            only the recorded payer, so a pure keeper can run
+                            this against a vault it has no relationship with.
   --from-block=<n>          first block for the mandate log scan. Default: deploy block.
   --help                    this text.
 `.trimStart();
@@ -128,6 +132,7 @@ const KNOWN_FLAGS = [
   "min-capture",
   "max-capture",
   "no-sweep",
+  "sweep-only",
   "from-block",
   "help",
 ] as const;
@@ -138,6 +143,8 @@ type WorkerOptions = {
   intervalMs: number;
   maxScan: number;
   sweep: boolean;
+  /** Keeper mode: reclaim expired holds, never capture. */
+  sweepOnly: boolean;
   policy: AgentPolicy;
   merchantFilter: Address | undefined;
   fromBlock: bigint | undefined;
@@ -147,12 +154,16 @@ function readOptions(flags: Flags): WorkerOptions {
   const minCapture = flags.amount("min-capture") ?? DEFAULT_POLICY.minCapture;
   const maxCapture = flags.amount("max-capture");
   const merchant = flags.get("merchant");
+  if (flags.has("no-sweep") && flags.has("sweep-only")) {
+    throw new UsageError("--no-sweep and --sweep-only ask for opposite things. Pick one.");
+  }
   return {
     execute: flags.has("execute"),
     once: flags.has("once"),
     intervalMs: flags.int("interval") ?? envInt("AGENT_POLL_INTERVAL_MS", 15_000),
     maxScan: flags.int("max-scan") ?? envInt("SWEEP_MAX_SCAN", 512),
     sweep: !flags.has("no-sweep"),
+    sweepOnly: flags.has("sweep-only"),
     policy: maxCapture === undefined ? {minCapture} : {minCapture, maxCapture},
     merchantFilter:
       merchant === undefined ? undefined : resolveAddress(merchant, [], FALLBACK_ACTORS.merchant, "").value,
@@ -218,12 +229,21 @@ async function main(): Promise<number> {
   let fees: PinnedFees | undefined;
   if (options.execute) {
     // assertAevum already ran, before any key was turned into a signer.
-    signer = createSigner(requireKey(KEY_NAMES.agent, "agent"));
-    sweeper = hasKey(KEY_NAMES.sweeper) ? createSigner(requireKey(KEY_NAMES.sweeper, "sweeper")) : signer;
+    //
+    // Keeper mode needs no capture key at all, which is the point of it: a
+    // sweeper has no mandate and no relationship to any hold, and reclaim pays
+    // only the recorded payer.
+    if (!options.sweepOnly) signer = createSigner(requireKey(KEY_NAMES.agent, "agent"));
+    sweeper =
+      hasKey(KEY_NAMES.sweeper) || options.sweepOnly
+        ? createSigner(requireKey(KEY_NAMES.sweeper, "sweeper"))
+        : signer;
     fees = await pinFees(reader);
     out.line(
-      `Signing as ${signer.account.address} (captures) and ${sweeper.account.address} (sweeps). ` +
-        `Fees pinned: base ${fees.baseFeePerGas} wei, priority ${fees.maxPriorityFeePerGas} wei.`,
+      `Signing as ${signer === undefined ? "nobody (keeper mode — no captures)" : `${signer.account.address} (captures)`}` +
+        ` and ${sweeper?.account.address ?? "nobody"} (sweeps). ` +
+        `Fees pinned: base ${fees.baseFeePerGas} wei, priority ${fees.maxPriorityFeePerGas} wei, ` +
+        `max ${fees.maxFeePerGas} wei — all three supplied, so no eth_estimateGas runs.`,
     );
   }
   out.line();
@@ -377,6 +397,22 @@ async function runTick(args: TickArgs): Promise<bigint> {
     now: view.head.timestamp,
     policy: options.policy,
   });
+
+  // Keeper mode. The captures are still planned and then dropped, with the
+  // reason recorded, rather than never computed: an operator running a keeper
+  // should be able to see what capture authority it is choosing not to use.
+  if (options.sweepOnly) {
+    for (const intent of plan.captures) {
+      plan.skipped.push({
+        holdId: intent.holdId,
+        rule: "SweepOnlyMode",
+        detail:
+          `The mandate would allow capturing ${labelTusd8(intent.amount)} here, but --sweep-only ` +
+          `was passed, so this run only returns expired holds to their payers.`,
+      });
+    }
+    plan.captures = [];
+  }
 
   out.lines(renderHolds(view, agent));
   out.line();
@@ -644,36 +680,42 @@ function renderFooter(view: VaultView): string[] {
 async function executePlan(args: TickArgs, view: VaultView, plan: Plan): Promise<void> {
   const {reader, vault, agent, options, out} = args;
   const {signer, sweeper, fees} = args;
-  if (signer === undefined || fees === undefined) return;
+  if (fees === undefined) return;
 
-  if (plan.captures.length > 0) {
+  // `signer` is absent in keeper mode, where there is no capture key at all.
+  if (signer !== undefined && plan.captures.length > 0) {
     out.lines(heading("Captures", "·"));
     out.line();
-  }
-  for (const intent of plan.captures) {
-    const sim = await simulateCapture(reader, {vault, caller: agent, id: intent.holdId, amount: intent.amount});
-    if (!sim.ok) {
-      out.line(`hold #${intent.holdId}: refused before sending — ${sim.errorName}. ${sim.message}`);
-      continue;
+    for (const intent of plan.captures) {
+      const sim = await simulateCapture(reader, {vault, caller: agent, id: intent.holdId, amount: intent.amount});
+      if (!sim.ok) {
+        out.line(`hold #${intent.holdId}: refused before sending — ${sim.errorName}. ${sim.message}`);
+        continue;
+      }
+      const sent = await sendAndWait(reader, signer, {
+        call: calls.capture(vault, {id: intent.holdId, amount: intent.amount}),
+        gas: GAS.capture,
+        fees,
+      });
+      out.line(
+        `hold #${intent.holdId}: captured ${labelTusd8(intent.amount)} — ${sent.status}, ` +
+          `${sent.gasUsed} gas, block ${sent.blockNumber}`,
+      );
+      out.line(`  ${sent.explorer}`);
     }
-    const sent = await sendAndWait(reader, signer, {
-      call: calls.capture(vault, {id: intent.holdId, amount: intent.amount}),
-      gas: GAS.capture,
-      fees,
-    });
-    out.line(
-      `hold #${intent.holdId}: captured ${labelTusd8(intent.amount)} — ${sent.status}, ` +
-        `${sent.gasUsed} gas, block ${sent.blockNumber}`,
-    );
-    out.line(`  ${sent.explorer}`);
   }
 
-  if (!options.sweep || plan.sweeps.length === 0) return;
+  const sweepSigner = sweeper ?? signer;
+  if (!options.sweep || plan.sweeps.length === 0 || sweepSigner === undefined) return;
 
   out.line();
   out.lines(heading("Sweeps", "·"));
   out.line();
-  const sweepSigner = sweeper ?? signer;
+  out.line(
+    `Reclaiming as ${sweepSigner.account.address}. The funds can only go to each hold's recorded ` +
+      `payer, so this account gains nothing from the transaction but the gas bill — which is ` +
+      `exactly what makes a keeper safe to run on everyone's behalf.`,
+  );
   for (const sweep of plan.sweeps) {
     const sim = await simulateReclaim(reader, {vault, caller: sweepSigner.account.address, id: sweep.holdId});
     if (!sim.ok) {

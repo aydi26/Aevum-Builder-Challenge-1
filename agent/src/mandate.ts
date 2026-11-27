@@ -362,7 +362,13 @@ export type SweepIntent = {
 /** A hold the planner looked at and passed over, with the reason. */
 export type SkipReason = {
   holdId: bigint;
-  rule: CaptureRule | "NoMandateForMerchant" | "BelowMinCapture" | "MandateExhausted";
+  rule:
+    | CaptureRule
+    | "NoMandateForMerchant"
+    | "BelowMinCapture"
+    | "MandateExhausted"
+    /** The operator asked for keeper mode, so captures were dropped. */
+    | "SweepOnlyMode";
   detail: string;
 };
 
