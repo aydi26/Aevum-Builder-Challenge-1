@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "aevum-hold8": {
+      "command": "node",
+      "args": ["mcp/dist/index.js"],
+      "env": {
+        "HOLD8_RPC_URL": "https://rpc-test.qday.info"
+      }
+    }
+  }
+}

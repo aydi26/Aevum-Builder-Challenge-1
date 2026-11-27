@@ -1,6 +1,7 @@
 packages:
   - "packages/*"
   - "app"
+  - "mcp"
 allowBuilds:
   # esbuild ships a prebuilt binary and needs its install script to run (tsx depends on it).
   esbuild: true
