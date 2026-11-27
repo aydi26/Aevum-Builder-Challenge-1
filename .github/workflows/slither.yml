@@ -112,11 +112,15 @@ jobs:
         env:
           MARKDOWN_ROOT: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/
         run: |
+          # `set +e` is load-bearing: GitHub runs `run:` as `bash -e {0}`, so
+          # without it the step dies on Slither's exit code before `rc` is ever
+          # captured and nothing reaches the summary.
+          set +e
           set -uo pipefail
           slither . \
             --config-file slither.config.json \
             --ignore-compile \
-            --fail-on none \
+            --fail-none \
             --sarif results.sarif \
             --checklist \
             --markdown-root "$MARKDOWN_ROOT" \
