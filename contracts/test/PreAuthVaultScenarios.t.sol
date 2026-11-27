@@ -333,6 +333,17 @@ contract PreAuthVaultScenariosTest is Test {
         vault.void(id);
         row("BLOCKED", "void", "agent is capture-only", "revert NotMerchant");
 
+        // BLOCKED — and it cannot close a hold either. This is the subtle one:
+        // captureAndClose returns the whole remainder to the payer, so an agent
+        // allowed to call it could destroy a 500.00 authorization with a
+        // 0.01 capture. No money would reach the agent, but the merchant would
+        // lose the hold, and the damage would scale with the merchant's open
+        // holds instead of with the mandate's cumulative cap.
+        vm.prank(bot);
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.AgentMayNotClose.selector, id, bot));
+        vault.captureAndClose(id, usd(0, 1));
+        row("BLOCKED", fmt(usd(0, 1)), "close would dump the rest", "revert AgentMayNotClose");
+
         // BLOCKED — the kill switch, which does not wait for the expiry.
         vm.prank(hotel);
         vault.revokeMandate(bot);

@@ -67,10 +67,18 @@ interface IPreAuthVault {
     /// @notice A merchant's scoped, revocable delegation of capture authority.
     /// @dev Least privilege by construction: a mandate lets an agent move money
     ///      **from a hold its merchant already owns** **to that merchant**. The
-    ///      agent can never choose a destination, open a hold, void one, or touch
-    ///      another merchant's holds. That is the answer to "what if the agent key
-    ///      leaks": the blast radius is `totalCap`, and it is capped on-chain
-    ///      rather than in the agent's own software.
+    ///      agent can never choose a destination, open a hold, void one, close
+    ///      one, or touch another merchant's holds. That is the answer to "what
+    ///      if the agent key leaks": the blast radius is exactly `totalCap`, and
+    ///      it is capped on-chain rather than in the agent's own software.
+    ///
+    ///      The "close one" exclusion is load-bearing and easy to get wrong.
+    ///      {captureAndClose} returns the whole un-captured remainder to the
+    ///      payer, so an agent allowed to call it could destroy a large
+    ///      authorization with a tiny capture — no money would reach the agent,
+    ///      but the merchant would lose the hold, and the damage would scale
+    ///      with the merchant's open holds rather than with `totalCap`. The
+    ///      implementation therefore reverts {AgentMayNotClose}.
     /// @param perCaptureCap Maximum size of any single capture.
     /// @param totalCap      Cumulative ceiling for the mandate's whole lifetime.
     /// @param spent         Cumulative captured under this mandate. Monotonic.
@@ -131,7 +139,17 @@ interface IPreAuthVault {
     );
 
     /// @notice The merchant released the hold early; `returned` went to the payer.
+    /// @dev Emitted by {void} only. The remainder returned by {captureAndClose}
+    ///      gets {RemainderReleased} instead, because that hold ends in
+    ///      `Captured` — reusing this event would make an indexer's count of
+    ///      voids disagree with `stats().holdsVoided`.
     event HoldVoided(uint256 indexed id, address indexed payer, uint128 returned);
+
+    /// @notice {captureAndClose} returned the un-captured remainder to the payer.
+    /// @dev The hold ends in `Captured`, not `Voided`. Together with
+    ///      {HoldVoided} and {HoldReclaimed} this covers all three release
+    ///      paths, one event each, so logs reconcile with {Stats}.
+    event RemainderReleased(uint256 indexed id, address indexed payer, uint128 amount);
 
     /// @notice An expired hold was unwound; `returned` went to the payer.
     /// @param by Whoever triggered it — `reclaim` is permissionless by design.
@@ -197,6 +215,11 @@ interface IPreAuthVault {
     /// @notice Caller is neither the merchant nor an agent mandated by it.
     error NotAuthorizedToCapture(uint256 id, address caller);
 
+    /// @notice An agent tried to {captureAndClose}. Closing a hold discards the
+    ///         merchant's remaining authorization, so only the merchant may do
+    ///         it; a mandated agent is capture-only.
+    error AgentMayNotClose(uint256 id, address agent);
+
     /// @notice Capture is larger than what is left on the hold.
     error CaptureExceedsRemaining(uint256 id, uint128 requested, uint128 remaining);
 
@@ -258,6 +281,12 @@ interface IPreAuthVault {
     /// @dev The checkout path: a hotel holding 200 charges 140 and the payer is
     ///      whole again immediately, with no second transaction and no waiting
     ///      for expiry.
+    ///
+    ///      **Merchant only.** A mandated agent calling this reverts
+    ///      {AgentMayNotClose}: discarding the merchant's remaining
+    ///      authorization is the merchant's decision, not its agent's. An agent
+    ///      that should settle a hold in full captures the exact remainder with
+    ///      {capture}, which closes the hold without discarding anything.
     function captureAndClose(uint256 id, uint256 amount) external;
 
     /// @notice Release the whole remainder to the payer and close the hold.
