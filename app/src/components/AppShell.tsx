@@ -131,14 +131,13 @@ function VaultBanner() {
             <>
               A configured-but-wrong address is deliberately not replaced with a fallback: holds sent
               to the wrong contract cannot be released. Fix the value or unset it entirely, in which
-              case the app reads the vault from{" "}
-              <span className="font-mono">contracts/deployments/44005.json</span>.
+              case the app reads the vault from the committed deployment registry.
             </>
           ) : (
             <>
               Set <span className="font-mono">NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS</span>, or run{" "}
-              <span className="font-mono">contracts/script/Deploy.s.sol</span> so that{" "}
-              <span className="font-mono">contracts/deployments/44005.json</span> names one.
+              <span className="font-mono">contracts/script/Deploy.s.sol</span> so the deployment
+              registry names one.
             </>
           )}
         </span>
