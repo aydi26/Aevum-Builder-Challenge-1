@@ -313,15 +313,19 @@ jobs:
       contents: read
     env:
       # next build inlines NEXT_PUBLIC_* at compile time. CI has no .env, so
-      # these are the public testnet values from .env.example plus placeholders
-      # for the two that are per-deployment. They exist to make the build
-      # deterministic — nothing here is a secret and nothing here is used to
-      # talk to the chain during the build.
+      # these are the public testnet values from .env.example. They exist to
+      # make the build deterministic — nothing here is a secret and nothing
+      # here is used to talk to the chain during the build.
       NEXT_PUBLIC_AEVUM_CHAIN_ID: "44005"
       NEXT_PUBLIC_AEVUM_RPC_URL: https://rpc-test.qday.info
       NEXT_PUBLIC_AEVUM_EXPLORER_URL: https://explorer-test.qday.info
       NEXT_PUBLIC_TUSD8_ADDRESS: "0x456569838f1d43009A91ebA4263147Afd7233483"
-      NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS: "0x0000000000000000000000000000000000000000"
+      # The real deployed vault, from contracts/deployments/44005.json. This was
+      # the zero address until the vault existed, which app/src/lib/env.ts
+      # correctly rejects: "a zero or wrong vault address sends holds into a
+      # contract that cannot release them". The validator was right and the
+      # placeholder was wrong, so the placeholder is gone rather than the check.
+      NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS: "0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369"
       # Reown/WalletConnect project id. Injected wallets work without a real
       # one; the QR modal does not. 32 zeroes keeps the bundle shape identical.
       NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: "00000000000000000000000000000000"
