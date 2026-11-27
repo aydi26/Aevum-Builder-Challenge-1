@@ -41,6 +41,7 @@ export {
   describeHold8Revert,
   extractRevert,
   extractRevertDetail,
+  humanizeReadError,
   humanizeTxError,
   type FriendlyError,
   type FriendlyRevert,
