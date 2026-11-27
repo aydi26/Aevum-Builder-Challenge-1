@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-import {IERC20Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IERC20Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {PreAuthVault} from "../src/PreAuthVault.sol";
 import {IPreAuthVault} from "../src/interfaces/IPreAuthVault.sol";
 import {MockFeeToken} from "./mocks/MockFeeToken.sol";
+import {ReentrantToken} from "./mocks/ReentrantToken.sol";
 import {VaultFixture} from "./helpers/VaultFixture.sol";
 
 /*//////////////////////////////////////////////////////////////////////////////
@@ -2480,5 +2482,179 @@ contract PreAuthVaultFeeOnTransferTest is VaultFixture {
             feeVault.getHold(id).amount, _tusd8_128(990), "the rejected top-up changed nothing"
         );
         assertEq(feeVault.totalHeld(), _tusd8(990), "the rejected top-up credited nothing");
+    }
+}
+
+/*//////////////////////////////////////////////////////////////////////////////
+                                  REENTRANCY
+//////////////////////////////////////////////////////////////////////////////*/
+
+/// @dev The vault hands control to the token on every payout, so "the guard
+///      protects us" is only worth something if something tried to break it.
+///      {ReentrantToken} plays the part of the hold's `merchant` or `payer`, so
+///      the nested call arrives from an address the vault *does* authorise. When
+///      such a call still fails, the `nonReentrant` guard is the only thing that
+///      can have stopped it.
+contract PreAuthVaultReentrancyTest is VaultFixture {
+    ReentrantToken internal hostile;
+    PreAuthVault internal hostileVault;
+
+    function setUp() public override {
+        super.setUp();
+        hostile = new ReentrantToken();
+        hostileVault = new PreAuthVault(address(hostile));
+        vm.label(address(hostile), "ReentrantToken");
+        vm.label(address(hostileVault), "HostileVault");
+
+        hostile.mint(payer, _tusd8(10_000));
+        vm.prank(payer);
+        hostile.approve(address(hostileVault), type(uint256).max);
+
+        // The token also plays the part of a payer, so it needs its own funds.
+        hostile.mint(address(hostile), _tusd8(10_000));
+        hostile.selfApprove(address(hostileVault), type(uint256).max);
+    }
+
+    /// @dev Merchant == the token. The nested capture is authorised, inside the
+    ///      remaining balance and before expiry: without the guard it would
+    ///      succeed.
+    function test_capture_cannotBeReenteredByTheMerchantToken_reverts() public {
+        vm.prank(payer);
+        uint256 id = hostileVault.authorize(address(hostile), _tusd8(100), _defaultExpiry());
+        hostile.arm(address(hostileVault), ReentrantToken.Attack.Capture, id, _tusd8(40), false);
+
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        vm.prank(address(hostile));
+        hostileVault.capture(id, _tusd8(50));
+    }
+
+    /// @dev Same shape, but the nested call tries to void the hold the outer
+    ///      capture is still working on. Also authorised, also refused.
+    function test_capture_cannotBeReenteredIntoVoid_reverts() public {
+        vm.prank(payer);
+        uint256 id = hostileVault.authorize(address(hostile), _tusd8(100), _defaultExpiry());
+        hostile.arm(address(hostileVault), ReentrantToken.Attack.Void, id, 0, false);
+
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        vm.prank(address(hostile));
+        hostileVault.capture(id, _tusd8(50));
+    }
+
+    function test_captureAndClose_cannotBeReentered_reverts() public {
+        vm.prank(payer);
+        uint256 id = hostileVault.authorize(address(hostile), _tusd8(100), _defaultExpiry());
+        hostile.arm(address(hostileVault), ReentrantToken.Attack.Capture, id, _tusd8(10), false);
+
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        vm.prank(address(hostile));
+        hostileVault.captureAndClose(id, _tusd8(50));
+    }
+
+    /// @dev The guard's error is the one recorded, which is the proof that the
+    ///      guard — not an authority check, not the state machine — is what
+    ///      rejected the nested call. The outer capture then settles exactly once.
+    function test_capture_theNestedCallIsRejectedByTheGuardAndTheOuterCaptureStillSettles() public {
+        vm.prank(payer);
+        uint256 id = hostileVault.authorize(address(hostile), _tusd8(100), _defaultExpiry());
+        uint256 tokenBefore = hostile.balanceOf(address(hostile));
+        hostile.arm(address(hostileVault), ReentrantToken.Attack.Capture, id, _tusd8(40), true);
+
+        vm.prank(address(hostile));
+        hostileVault.capture(id, _tusd8(50));
+
+        assertTrue(hostile.didReenter(), "the callback must actually have fired");
+        assertEq(
+            hostile.lastRevert(),
+            abi.encodeWithSelector(ReentrancyGuard.ReentrancyGuardReentrantCall.selector),
+            "the nested capture must be rejected by the reentrancy guard"
+        );
+
+        IPreAuthVault.Hold memory hold = hostileVault.getHold(id);
+        assertEq(hold.captured, _tusd8_128(50), "the outer capture settled exactly once");
+        assertEq(
+            uint8(hold.state),
+            uint8(IPreAuthVault.HoldState.Active),
+            "50 of 100 leaves the hold active"
+        );
+        assertEq(
+            hostile.balanceOf(address(hostile)) - tokenBefore,
+            _tusd8(50),
+            "the merchant was paid once, for the amount it asked for"
+        );
+        assertEq(hostileVault.totalHeld(), _tusd8(50), "the remainder is still owed");
+        _assertSolvent(hostileVault, IERC20(address(hostile)), "after a blocked reentrancy");
+    }
+
+    /// @dev Payer == the token, so the refund hands it control mid-void.
+    function test_void_cannotBeReenteredByThePayerToken_reverts() public {
+        vm.prank(address(hostile));
+        uint256 id = hostileVault.authorize(merchant, _tusd8(100), _defaultExpiry());
+        hostile.arm(address(hostileVault), ReentrantToken.Attack.Void, id, 0, false);
+
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        vm.prank(merchant);
+        hostileVault.void(id);
+    }
+
+    /// @dev The nested call here is `increaseAuthorization`, which the token is
+    ///      the authorised caller for: it is the hold's payer. The guard refuses
+    ///      it before the state machine ever gets a look.
+    function test_void_cannotBeReenteredIntoIncreaseAuthorization_reverts() public {
+        vm.prank(address(hostile));
+        uint256 id = hostileVault.authorize(merchant, _tusd8(100), _defaultExpiry());
+        hostile.arm(
+            address(hostileVault),
+            ReentrantToken.Attack.IncreaseAuthorization,
+            id,
+            _tusd8(10),
+            false
+        );
+
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        vm.prank(merchant);
+        hostileVault.void(id);
+    }
+
+    function test_void_theNestedCallIsRejectedByTheGuardAndTheVoidStillSettles() public {
+        vm.prank(address(hostile));
+        uint256 id = hostileVault.authorize(merchant, _tusd8(100), _defaultExpiry());
+        uint256 tokenBefore = hostile.balanceOf(address(hostile));
+        hostile.arm(address(hostileVault), ReentrantToken.Attack.Void, id, 0, true);
+
+        vm.prank(merchant);
+        hostileVault.void(id);
+
+        assertTrue(hostile.didReenter(), "the callback must actually have fired");
+        assertEq(
+            hostile.lastRevert(),
+            abi.encodeWithSelector(ReentrancyGuard.ReentrancyGuardReentrantCall.selector),
+            "the nested void must be rejected by the reentrancy guard"
+        );
+        assertEq(
+            uint8(hostileVault.getHold(id).state),
+            uint8(IPreAuthVault.HoldState.Voided),
+            "the outer void completed"
+        );
+        assertEq(
+            hostile.balanceOf(address(hostile)) - tokenBefore,
+            _tusd8(100),
+            "the refund was paid exactly once"
+        );
+        assertEq(hostileVault.totalHeld(), 0, "the vault owes nothing after the void");
+        _assertSolvent(hostileVault, IERC20(address(hostile)), "after a blocked reentrancy on void");
+    }
+
+    /// @dev And the same for the permissionless release, which is the path a
+    ///      keeper calls on arbitrary holds it did not create.
+    function test_reclaim_cannotBeReentered_reverts() public {
+        uint64 expiry = _defaultExpiry();
+        vm.prank(address(hostile));
+        uint256 id = hostileVault.authorize(merchant, _tusd8(100), expiry);
+        hostile.arm(address(hostileVault), ReentrantToken.Attack.Reclaim, id, 0, false);
+        vm.warp(expiry);
+
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        vm.prank(keeper);
+        hostileVault.reclaim(id);
     }
 }
