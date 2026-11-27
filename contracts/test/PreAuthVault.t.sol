@@ -416,6 +416,33 @@ contract PreAuthVaultIncreaseAuthorizationTest is VaultFixture {
         vault.increaseAuthorization(id, _tusd8(10));
     }
 
+    /// @dev Identity before timing. Someone who is not the payer is told that,
+    ///      rather than being told about an expiry that was never their
+    ///      business — even though both rules would refuse them.
+    function test_increaseAuthorization_byAStrangerOnAnExpiredHold_reverts() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.warp(uint256(expiry) + 1 days);
+
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.NotPayer.selector, id, stranger));
+        vm.prank(stranger);
+        vault.increaseAuthorization(id, _tusd8(10));
+    }
+
+    /// @dev But a terminal hold is still reported as terminal first: there is
+    ///      nothing to top up, whoever is asking.
+    function test_increaseAuthorization_byAStrangerOnAVoidedHold_reverts() public {
+        uint256 id = _voidedHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Voided
+            )
+        );
+        vm.prank(stranger);
+        vault.increaseAuthorization(id, _tusd8(10));
+    }
+
     function test_increaseAuthorization_onAnUnopenedHold_reverts() public {
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -813,6 +840,30 @@ contract PreAuthVaultCaptureTest is VaultFixture {
         vm.prank(merchant);
         vault.capture(id, amount);
     }
+
+    /// @dev Identity before amount. An unauthorized caller asking for more than
+    ///      the hold holds must be told it is not authorized, not handed a
+    ///      reading of the remaining balance: the amount was never the reason
+    ///      they were refused.
+    function test_capture_byAStranger_askingForMoreThanTheHold_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.NotAuthorizedToCapture.selector, id, stranger)
+        );
+        vm.prank(stranger);
+        vault.capture(id, _tusd8(5_000));
+    }
+
+    function test_capture_byThePayer_askingForMoreThanTheHold_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.NotAuthorizedToCapture.selector, id, payer)
+        );
+        vm.prank(payer);
+        vault.capture(id, _tusd8(5_000));
+    }
 }
 
 /*//////////////////////////////////////////////////////////////////////////////
@@ -846,7 +897,10 @@ contract PreAuthVaultCaptureAndCloseTest is VaultFixture {
         _assertHeld(0, "after captureAndClose");
     }
 
-    function test_captureAndClose_emitsHoldCapturedClosedThenHoldVoidedForTheRefund() public {
+    /// @dev The refund rides {RemainderReleased}, not {HoldVoided}: this hold
+    ///      ends in `Captured`, so reusing the void event would make an
+    ///      indexer's count of voids disagree with `stats().holdsVoided`.
+    function test_captureAndClose_emitsHoldCapturedClosedThenRemainderReleased() public {
         uint256 id = _openHold(200);
 
         vm.expectEmit(address(vault));
@@ -854,7 +908,7 @@ contract PreAuthVaultCaptureAndCloseTest is VaultFixture {
             id, merchant, merchant, _tusd8_128(140), _tusd8_128(140), false, true
         );
         vm.expectEmit(address(vault));
-        emit IPreAuthVault.HoldVoided(id, payer, _tusd8_128(60));
+        emit IPreAuthVault.RemainderReleased(id, payer, _tusd8_128(60));
 
         vm.prank(merchant);
         vault.captureAndClose(id, _tusd8(140));
@@ -993,11 +1047,17 @@ contract PreAuthVaultCaptureAndCloseTest is VaultFixture {
         vault.captureAndClose(id, _tusd8(200) + ONE_BASE_UNIT);
     }
 
+    /// @dev `captureAndClose` is merchant-only, and the merchant test is
+    ///      `msg.sender != hold.merchant` — so every non-merchant caller is
+    ///      refused as {AgentMayNotClose}, mandate or no mandate. That makes
+    ///      {NotAuthorizedToCapture} unreachable through this entrypoint: a
+    ///      stranger on the close path is told the close rule, not the capture
+    ///      rule. Worth knowing when writing the copy for it.
     function test_captureAndClose_byAStranger_reverts() public {
         uint256 id = _openHold(200);
 
         vm.expectRevert(
-            abi.encodeWithSelector(IPreAuthVault.NotAuthorizedToCapture.selector, id, stranger)
+            abi.encodeWithSelector(IPreAuthVault.AgentMayNotClose.selector, id, stranger)
         );
         vm.prank(stranger);
         vault.captureAndClose(id, _tusd8(1));
@@ -1006,9 +1066,7 @@ contract PreAuthVaultCaptureAndCloseTest is VaultFixture {
     function test_captureAndClose_byThePayer_reverts() public {
         uint256 id = _openHold(200);
 
-        vm.expectRevert(
-            abi.encodeWithSelector(IPreAuthVault.NotAuthorizedToCapture.selector, id, payer)
-        );
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.AgentMayNotClose.selector, id, payer));
         vm.prank(payer);
         vault.captureAndClose(id, _tusd8(1));
     }
@@ -1174,13 +1232,14 @@ contract PreAuthVaultVoidTest is VaultFixture {
         vault.void(id);
     }
 
-    /// @dev Property. `PreAuthVault.void` carries a comment describing a void
-    ///      with nothing left to return as "legitimate: the merchant captured the
-    ///      full amount with `capture` and is tidying up". That state is in fact
-    ///      unreachable: the capture that exhausts a hold sets it to `Captured`,
-    ///      which is terminal, so the tidy-up void reverts. The `refund == 0`
-    ///      branch inside `void` is dead code. Pinned here so the next person to
-    ///      read that comment has a test telling them what really happens.
+    /// @dev The property that lets `void` and `reclaim` transfer `refund`
+    ///      unconditionally: an Active hold always has a positive remainder,
+    ///      because the capture that exhausts a hold sets the terminal
+    ///      `Captured` state. So a "tidy-up" void after a full capture is
+    ///      unreachable — it reverts — and the zero-amount guard those two
+    ///      functions used to carry was dead code. This test is what keeps it
+    ///      dead: if the state machine ever let a zero-remainder hold stay
+    ///      Active, this would be the test that stops passing.
     function test_void_afterTheFullAmountWasCaptured_reverts() public {
         uint256 id = _capturedHold(200);
 
@@ -1807,19 +1866,47 @@ contract PreAuthVaultAgentCaptureTest is VaultFixture {
         vault.capture(id, _tusd8(100));
     }
 
-    function test_captureAndClose_byAnAgent_emitsHoldCapturedFlaggedAsAgentAndClosed() public {
+    /// @dev The fourth {HoldCaptured} flag combination — `isAgent` and `closed`
+    ///      both true — is still reachable, but only the honest way: an agent
+    ///      capturing the exact remainder closes the hold without discarding
+    ///      anything. `captureAndClose` is barred to agents, so this is the path
+    ///      an agent that should settle a hold in full has to take.
+    function test_capture_byAnAgent_ofTheExactRemainder_closesTheHold() public {
         uint256 id = _openHold(500);
-        _grantMandate(100, 300);
+        _grantMandate(500, 500);
+        _capture(agent, id, 200);
+        uint256 payerBefore = token.balanceOf(payer);
+        uint128 left = vault.remaining(id);
 
         vm.expectEmit(address(vault));
         emit IPreAuthVault.HoldCaptured(
-            id, merchant, agent, _tusd8_128(100), _tusd8_128(100), true, true
+            id, merchant, agent, _tusd8_128(300), _tusd8_128(500), true, true
         );
-        vm.expectEmit(address(vault));
-        emit IPreAuthVault.HoldVoided(id, payer, _tusd8_128(400));
 
         vm.prank(agent);
-        vault.captureAndClose(id, _tusd8(100));
+        vault.capture(id, left);
+
+        assertEq(
+            uint8(vault.getHold(id).state),
+            uint8(IPreAuthVault.HoldState.Captured),
+            "an agent capturing the exact remainder closes the hold"
+        );
+        assertEq(vault.remaining(id), 0, "nothing is left on a closed hold");
+        assertEq(token.balanceOf(merchant), _tusd8(500), "the merchant received the whole hold");
+        assertEq(
+            token.balanceOf(payer),
+            payerBefore,
+            "settling in full discards nothing, so the payer gets no refund"
+        );
+        assertEq(
+            vault.getMandate(merchant, agent).spent,
+            _tusd8_128(500),
+            "the full amount is charged against the mandate, unlike a close"
+        );
+        IPreAuthVault.Stats memory s = vault.stats();
+        assertEq(s.holdsCaptured, 1, "the hold is counted as captured exactly once");
+        assertEq(s.totalReturned, 0, "nothing was returned: the merchant took all of it");
+        _assertHeld(0, "after an agent settled a hold in full");
     }
 
     function test_capture_byAnAgent_countsSeparatelyInStats() public {
@@ -1943,15 +2030,16 @@ contract PreAuthVaultAgentCaptureTest is VaultFixture {
         vault.capture(id, _tusd8(10));
     }
 
+    /// @dev The close bar sits in front of the mandate checks, so a revoked
+    ///      agent on the close path is told it may not close rather than that it
+    ///      was revoked. Both are refusals; this pins which one the UI will see.
     function test_captureAndClose_byARevokedAgent_reverts() public {
         uint256 id = _openHold(500);
         _grantMandate(100, 300);
         vm.prank(merchant);
         vault.revokeMandate(agent);
 
-        vm.expectRevert(
-            abi.encodeWithSelector(IPreAuthVault.MandateIsRevoked.selector, merchant, agent)
-        );
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.AgentMayNotClose.selector, id, agent));
         vm.prank(agent);
         vault.captureAndClose(id, _tusd8(10));
     }
@@ -2033,6 +2121,42 @@ contract PreAuthVaultAgentCaptureTest is VaultFixture {
         vault.capture(id, _tusd8(60) + ONE_BASE_UNIT);
     }
 
+    /// @dev The mandate is consumed before the remaining-amount check, so an
+    ///      agent asking for more than both its cap and the hold is told about
+    ///      its cap. The mandate is the agent's problem; the hold's balance is
+    ///      the merchant's.
+    function test_capture_byAnAgent_aboveBothItsCapAndTheRemainder_reportsTheCapFirst() public {
+        uint256 id = _openHold(100);
+        _grantMandate(60, 300);
+        _capture(merchant, id, 80); // 20 tUSD8 left on the hold
+
+        assertEq(vault.remaining(id), _tusd8_128(20), "the hold has less left than the cap");
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.ExceedsPerCaptureCap.selector, _tusd8_128(90), _tusd8_128(60)
+            )
+        );
+        vm.prank(agent);
+        vault.capture(id, _tusd8(90));
+    }
+
+    /// @dev And within its cap but over the remainder, the agent does get
+    ///      {CaptureExceedsRemaining} — the check still runs, it is just last.
+    function test_capture_byAnAgent_withinItsCapButOverTheRemainder_reverts() public {
+        uint256 id = _openHold(100);
+        _grantMandate(60, 300);
+        _capture(merchant, id, 80); // 20 tUSD8 left on the hold
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.CaptureExceedsRemaining.selector, id, _tusd8_128(50), _tusd8_128(20)
+            )
+        );
+        vm.prank(agent);
+        vault.capture(id, _tusd8(50));
+    }
+
     function test_capture_byAnAgent_pastTheTotalCap_reverts() public {
         uint256 id = _openHold(500);
         _grantMandate(100, 150);
@@ -2066,44 +2190,72 @@ contract PreAuthVaultAgentCaptureTest is VaultFixture {
         );
     }
 
-    /// @dev SPEC DEVIATION, pinned deliberately. `docs/SPEC-PREAUTH.md` says an
-    ///      agent "can never choose a destination, open a hold, or void one", and
-    ///      `IPreAuthVault` says a leaked agent key's "blast radius is
-    ///      `totalCap`". Neither is quite true: `captureAndClose` is reachable by
-    ///      an agent, and it releases the entire un-captured remainder. A
-    ///      one-base-unit capture therefore closes a 500 tUSD8 hold. No money can
-    ///      reach the agent — the remainder goes to the payer and the capture to
-    ///      the merchant — so this is not theft; it is a denial of the merchant's
-    ///      own authorization, with a blast radius of every live hold rather than
-    ///      `totalCap`. Reported to the contract owner; asserted here as the
-    ///      behaviour that actually ships.
-    function test_captureAndClose_byAnAgent_releasesTheWholeRemainderToThePayer() public {
-        uint256 payerBefore = token.balanceOf(payer);
+    /// @dev The rule that makes the mandate's blast radius equal to `totalCap`
+    ///      rather than "every live hold this merchant has". Closing a hold
+    ///      discards the merchant's remaining authorization, and a mandate capped
+    ///      at 1 tUSD8 per capture must not be able to destroy a 500 tUSD8
+    ///      authorization with a one-unit capture. No money would have reached
+    ///      the agent either way — which is exactly why this needs a test and not
+    ///      just a balance check.
+    function test_captureAndClose_byAnAgent_reverts() public {
         uint256 id = _openHold(500);
-        // Caps of 1 and 2 tUSD8 against a 500 tUSD8 hold: as tight as a mandate
-        // can meaningfully be, and still enough to close the whole thing.
+        uint256 payerBefore = token.balanceOf(payer);
+        // Caps of 1 and 2 tUSD8: comfortably above the amount being attempted,
+        // so the refusal is about closing and nothing else.
         _grantMandate(1, 2);
 
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.AgentMayNotClose.selector, id, agent));
         vm.prank(agent);
         vault.captureAndClose(id, ONE_BASE_UNIT);
 
-        assertEq(token.balanceOf(merchant), ONE_BASE_UNIT, "the agent captured a single base unit");
-        assertEq(
-            token.balanceOf(payer),
-            payerBefore - ONE_BASE_UNIT,
-            "the other 499.999999 tUSD8 was released to the payer by the agent, not the merchant"
+        _assertHold(
+            id,
+            payer,
+            merchant,
+            _tusd8_128(500),
+            0,
+            vault.getHold(id).expiry,
+            IPreAuthVault.HoldState.Active,
+            "a refused close must leave the hold untouched"
         );
         assertEq(
-            uint8(vault.getHold(id).state),
-            uint8(IPreAuthVault.HoldState.Captured),
-            "the merchant's hold is closed and cannot be captured again"
+            vault.remaining(id),
+            _tusd8_128(500),
+            "the merchant's authorization survives its agent's attempt to close it"
         );
+        assertEq(token.balanceOf(merchant), 0, "nothing was captured");
+        assertEq(token.balanceOf(payer), payerBefore, "nothing was released to the payer");
+        _assertHeld(_tusd8(500), "after a refused agent close");
+    }
+
+    /// @dev Ordering, and easy to regress: the close bar has to fire before the
+    ///      mandate is charged, or a refused close would still burn the agent's
+    ///      budget. The amount here is inside both caps, so only the ordering
+    ///      can keep `spent` at zero.
+    function test_captureAndClose_byAnAgent_doesNotConsumeTheMandateCaps() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 300);
+
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.AgentMayNotClose.selector, id, agent));
+        vm.prank(agent);
+        vault.captureAndClose(id, _tusd8(50));
+
+        IPreAuthVault.Mandate memory m = vault.getMandate(merchant, agent);
+        assertEq(m.spent, 0, "a refused close must not be charged against the mandate");
+        assertEq(
+            vault.mandateHeadroom(merchant, agent),
+            _tusd8_128(100),
+            "the agent's headroom is untouched by its refused close"
+        );
+        assertEq(vault.stats().totalAgentCaptured, 0, "a refused close captured nothing for anyone");
+
+        // And the budget is still there to be spent the legitimate way.
+        _capture(agent, id, 100);
         assertEq(
             vault.getMandate(merchant, agent).spent,
-            ONE_BASE_UNIT,
-            "only the captured base unit is charged against the mandate"
+            _tusd8_128(100),
+            "the first charge against the mandate is the capture, not the refused close"
         );
-        _assertHeld(0, "after an agent closed the hold");
     }
 }
 
@@ -2230,11 +2382,9 @@ contract PreAuthVaultAccountingTest is VaultFixture {
         _assertHeld(0, "every hold settled");
     }
 
-    /// @dev Naming nuance worth knowing before building an indexer:
-    ///      `captureAndClose` emits {HoldVoided} for its refund even though the
-    ///      hold ends in `Captured` and `holdsVoided` does not move. An indexer
-    ///      that counts `HoldVoided` logs will therefore disagree with
-    ///      `stats().holdsVoided`; `totalReturned` is the counter that reconciles.
+    /// @dev `captureAndClose` ends in `Captured`, so its refund does not ride
+    ///      {HoldVoided} and `holdsVoided` does not move. `totalReturned` is the
+    ///      counter that accounts for the released remainder.
     function test_stats_captureAndCloseCountsAsCapturedNotVoided() public {
         uint256 id = _openHold(200);
 
@@ -2242,9 +2392,7 @@ contract PreAuthVaultAccountingTest is VaultFixture {
 
         IPreAuthVault.Stats memory s = vault.stats();
         assertEq(s.holdsCaptured, 1, "a closed hold counts as captured");
-        assertEq(
-            s.holdsVoided, 0, "holdsVoided counts holds in the Voided state, not refund events"
-        );
+        assertEq(s.holdsVoided, 0, "holdsVoided counts holds in the Voided state");
         assertEq(s.totalReturned, _tusd8_128(60), "the refund is still counted in totalReturned");
         assertEq(
             uint8(vault.getHold(id).state),
