@@ -239,6 +239,11 @@ jobs:
 
       - name: Coverage summary
         run: |
+          # `set +e` is load-bearing: GitHub runs `run:` as `bash -e {0}`, so
+          # without it a failing `forge coverage` kills the step before `rc` is
+          # captured — and the whole point of this step is to report rather
+          # than fail.
+          set +e
           set -uo pipefail
           # Tests and deploy scripts are excluded from the report: they are the
           # instrument, not the thing being measured.
