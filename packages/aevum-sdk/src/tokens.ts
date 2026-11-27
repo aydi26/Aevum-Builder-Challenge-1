@@ -87,6 +87,107 @@ export const erc20Abi = [
   {type: "function", name: "decimals", stateMutability: "view", inputs: [], outputs: [{name: "", type: "uint8"}]},
   {type: "function", name: "symbol", stateMutability: "view", inputs: [], outputs: [{name: "", type: "string"}]},
   {type: "function", name: "totalSupply", stateMutability: "view", inputs: [], outputs: [{name: "", type: "uint256"}]},
+
+  // ── Gasless transfer surface ────────────────────────────────────────────────
+  // tUSD8 is a Circle FiatTokenV2 fork behind Circle's `FiatTokenProxy` — the
+  // unstructured-storage pattern, not EIP-1967, whose implementation slot reads
+  // zero here. Both signature-based standards are live on it. Verified
+  // on-chain by selector:
+  //   permit                    d505accf  (EIP-2612)
+  //   transferWithAuthorization e3ee160e  (EIP-3009)
+  //   receiveWithAuthorization  ef55bec6  (EIP-3009)
+  //   cancelAuthorization       5a049a70  (EIP-3009)
+  // These are declared but not used yet: Hold8's `authorize` takes the normal
+  // approve + transferFrom path. They live here so a later gasless-authorize
+  // change is an app change rather than an SDK release. `nonces`,
+  // `DOMAIN_SEPARATOR` and `authorizationState` come along because the two
+  // specs require them to build a signature at all.
+  {
+    type: "function",
+    name: "permit",
+    stateMutability: "nonpayable",
+    inputs: [
+      {name: "owner", type: "address"},
+      {name: "spender", type: "address"},
+      {name: "value", type: "uint256"},
+      {name: "deadline", type: "uint256"},
+      {name: "v", type: "uint8"},
+      {name: "r", type: "bytes32"},
+      {name: "s", type: "bytes32"},
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "nonces",
+    stateMutability: "view",
+    inputs: [{name: "owner", type: "address"}],
+    outputs: [{name: "", type: "uint256"}],
+  },
+  {
+    type: "function",
+    name: "DOMAIN_SEPARATOR",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{name: "", type: "bytes32"}],
+  },
+  {
+    type: "function",
+    name: "transferWithAuthorization",
+    stateMutability: "nonpayable",
+    inputs: [
+      {name: "from", type: "address"},
+      {name: "to", type: "address"},
+      {name: "value", type: "uint256"},
+      {name: "validAfter", type: "uint256"},
+      {name: "validBefore", type: "uint256"},
+      {name: "nonce", type: "bytes32"},
+      {name: "v", type: "uint8"},
+      {name: "r", type: "bytes32"},
+      {name: "s", type: "bytes32"},
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "receiveWithAuthorization",
+    stateMutability: "nonpayable",
+    inputs: [
+      {name: "from", type: "address"},
+      {name: "to", type: "address"},
+      {name: "value", type: "uint256"},
+      {name: "validAfter", type: "uint256"},
+      {name: "validBefore", type: "uint256"},
+      {name: "nonce", type: "bytes32"},
+      {name: "v", type: "uint8"},
+      {name: "r", type: "bytes32"},
+      {name: "s", type: "bytes32"},
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "cancelAuthorization",
+    stateMutability: "nonpayable",
+    inputs: [
+      {name: "authorizer", type: "address"},
+      {name: "nonce", type: "bytes32"},
+      {name: "v", type: "uint8"},
+      {name: "r", type: "bytes32"},
+      {name: "s", type: "bytes32"},
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "authorizationState",
+    stateMutability: "view",
+    inputs: [
+      {name: "authorizer", type: "address"},
+      {name: "nonce", type: "bytes32"},
+    ],
+    outputs: [{name: "", type: "bool"}],
+  },
   {
     type: "event",
     name: "Transfer",
