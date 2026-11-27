@@ -46,8 +46,8 @@ resolved `libs` paths against where each dependency had actually been written.
 so nobody "tidies" it back. The consequence is an ordering constraint: **`pnpm install`
 must run before `forge build`**, which is now stated in `README.md`, `AGENTS.md` and CI.
 
-**Result:** `forge build` succeeds from the repository root with no `--root` flag;
-`forge test -vv` runs 15 tests, 0 failed, in 12.94 ms.
+**Result:** `forge build` succeeds from the repository root with no `--root` flag, and
+`forge test -vv` runs clean — 15 tests when this was written, 240 now.
 
 ### 2. Which EVM version does the validium actually accept? (time cost: not measured)
 
@@ -82,8 +82,9 @@ does not exist on this node. The ban on `TSTORE`/`TLOAD`/`MCOPY`/`BLOBBASEFEE` a
 `ReentrancyGuard`. `docs/AEVUM.md` now states the measurement instead of the folklore.
 
 **Result:** the EVM-target decision rests on two reproducible `eth_call` probes rather than
-on a blog post, and the contract compiles and tests clean at `paris` with 8,932 bytes of
-runtime code.
+on a blog post, and the contract compiles and tests clean at `paris` — and has since
+deployed and verified at `paris` on the live chain, which is the part `eth_call` could not
+prove. 8,974 bytes of runtime code.
 
 ### 3. No WebSocket, and `eth_getLogs` reaches back 18 minutes (time cost: not measured)
 
