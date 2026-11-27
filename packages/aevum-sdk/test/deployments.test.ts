@@ -4,6 +4,7 @@ import {describe, expect, it} from "vitest";
 import {
   AEVUM_CHAIN_ID,
   AEVUM_DEPLOYMENTS,
+  InvalidVaultAddressError,
   PREAUTH_VAULT,
   resolveVaultAddress,
 } from "../src/index.js";
@@ -79,6 +80,41 @@ describe("resolveVaultAddress", () => {
     expect(resolveVaultAddress("  0x1111111111111111111111111111111111111111  ")).toBe(
       "0x1111111111111111111111111111111111111111",
     );
+  });
+
+  it("throws on a malformed override rather than passing it through", () => {
+    // Both quiet options are worse. Returning it unchecked points every read at
+    // a non-existent contract, which looks exactly like an empty vault. Falling
+    // back to the default hides the mistake behind something that works, so the
+    // operator believes an override took effect that did not.
+    expect(() => resolveVaultAddress("not-an-address")).toThrow(InvalidVaultAddressError);
+    expect(() => resolveVaultAddress("0x1234")).toThrow(InvalidVaultAddressError);
+    expect(() => resolveVaultAddress("0xd50a9e7B9f6e4cE334960b22dcAD80362DE5736")).toThrow(
+      InvalidVaultAddressError,
+    );
+    expect(() => resolveVaultAddress("d50a9e7B9f6e4cE334960b22dcAD80362DE57369")).toThrow(
+      InvalidVaultAddressError,
+    );
+  });
+
+  it("names the offending value and where it came from", () => {
+    // The message is the whole point: an operator reading a log needs to know
+    // which variable to fix, not that validation failed.
+    try {
+      resolveVaultAddress("0xnope");
+      expect.unreachable("should have thrown");
+    } catch (error) {
+      expect(error).toBeInstanceOf(InvalidVaultAddressError);
+      expect((error as InvalidVaultAddressError).value).toBe("0xnope");
+      expect((error as Error).message).toContain("NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS");
+      expect((error as Error).message).toContain("leave it unset");
+    }
+  });
+
+  it("accepts both lowercase and checksummed overrides", () => {
+    const lower = "0xd50a9e7b9f6e4ce334960b22dcad80362de57369";
+    expect(resolveVaultAddress(lower)).toBe(lower);
+    expect(resolveVaultAddress(PREAUTH_VAULT)).toBe(PREAUTH_VAULT);
   });
 
   it("returns undefined for a chain with no known deployment", () => {

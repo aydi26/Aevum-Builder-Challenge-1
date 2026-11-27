@@ -17,6 +17,9 @@
     "fmt:check": "forge fmt --check",
     "build:contracts": "forge build --sizes",
     "dev": "pnpm --filter @aevum/sdk build && pnpm --filter @aevum/app dev",
+    "build:mcp": "pnpm --filter @aevum/sdk build && pnpm --filter @aevum/mcp build",
+    "mcp": "pnpm build:mcp && pnpm --filter @aevum/mcp start",
+    "test:mcp": "pnpm --filter @aevum/mcp test",
     "typecheck": "tsc --noEmit -p tsconfig.json && pnpm -r --if-present typecheck"
   },
   "devDependencies": {
