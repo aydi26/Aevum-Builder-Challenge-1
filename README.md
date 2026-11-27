@@ -246,7 +246,7 @@ Measurements and the reasoning behind each row are in [`docs/AEVUM.md`](./docs/A
 | Path | Contents |
 |---|---|
 | `contracts/src/PreAuthVault.sol` | The vault. 8,974 bytes of runtime code, no owner. |
-| `contracts/src/interfaces/IPreAuthVault.sol` | The interface alone — 18 functions, 7 events, 21 errors — so another implementation can target it without importing the vault. |
+| `contracts/src/interfaces/IPreAuthVault.sol` | The interface alone — 18 functions, 8 events, 22 errors — so another implementation can target it without importing the vault. The compiled ABI reports 20 functions; the extra two are getters for the public `asset` and `MAX_HOLD_DURATION` members. |
 | `contracts/test/` | Scenario tests written to be read, plus mocks (`MockTUSD8`, `MockFeeToken`). |
 | `packages/aevum-sdk/` | **Reusable MIT SDK for Aevum**: chain definition, tUSD8 helpers, `waitForReceiptResilient`, `humanizeTxError`, explorer links. Standalone — depends only on viem. |
 | `app/` | Next.js 15 + wagmi/RainbowKit. Merchant console and payer view. |
