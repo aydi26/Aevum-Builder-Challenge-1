@@ -1,7 +1,7 @@
 import {readFileSync} from "node:fs";
 import {dirname, resolve} from "node:path";
 import {config as loadDotenv} from "dotenv";
-import {AEVUM_CHAIN_ID, AEVUM_RPC_URL} from "@aevum/sdk";
+import {AEVUM_CHAIN_ID, AEVUM_DEPLOYMENTS, AEVUM_RPC_URL, resolveVaultAddress} from "@aevum/sdk";
 import {getAddress, isAddress, isHex, type Address, type Hex} from "viem";
 
 /**
@@ -65,15 +65,18 @@ export function loadEnvUpwards(from: string = process.cwd()): string | undefined
 //////////////////////////////////////////////////////////////*/
 
 /**
- * The live Aevum testnet vault, as recorded in
- * `contracts/deployments/44005.json`. Resolved at runtime where possible; this
- * constant is the last resort so a fresh clone with no `.env` still reads real
- * chain state.
+ * The live Aevum testnet vault, from the SDK rather than re-literalled here.
+ *
+ * `@aevum/sdk` owns this: it exports `PREAUTH_VAULT`, `AEVUM_DEPLOYMENTS` and
+ * `resolveVaultAddress` precisely so that every consumer agrees about which
+ * contract it is talking to. A second copy of the address in this file would be
+ * a second thing to forget on a redeploy, which is the failure the SDK's
+ * constant exists to prevent.
  */
-export const FALLBACK_VAULT: Address = "0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369";
+export const FALLBACK_VAULT: Address = resolveVaultAddress() as Address;
 
 /** Block the vault was deployed in — the floor for any log backfill. */
-export const FALLBACK_DEPLOY_BLOCK = 4_253_874n;
+export const FALLBACK_DEPLOY_BLOCK = AEVUM_DEPLOYMENTS[AEVUM_CHAIN_ID].block;
 
 /**
  * The seeded demo actors on Aevum testnet. Addresses only — public by
@@ -160,7 +163,20 @@ export function resolveAddress(
   return {value: fallback, via: "built-in", source: fallbackLabel};
 }
 
-/** Resolve the vault through flag → env → deployments registry → built-in. */
+/**
+ * Resolve the vault through flag → env → deployments registry → the SDK's
+ * constant, reporting which link in the chain won.
+ *
+ * The order is the SDK's documented precedence, with one addition: it checks
+ * `contracts/deployments/44005.json` before falling back to the constant,
+ * because that file is written by the deploy script from values it read back off
+ * the chain and is therefore the authority if the two ever disagree.
+ *
+ * `resolveVaultAddress` from the SDK is the final link. It returns `undefined`
+ * for a chain with no known deployment, which here means the operator pointed
+ * the agent at a network nothing is deployed on — worth a sentence, not a
+ * silent read against the zero address.
+ */
 export function resolveVault(flag: string | undefined): Resolved<Address> {
   if (flag !== undefined && flag.trim() !== "") {
     if (!isAddress(flag.trim())) throw new ConfigError(`"${flag}" is not a valid vault address.`);
@@ -172,7 +188,13 @@ export function resolveVault(flag: string | undefined): Resolved<Address> {
   if (registry) {
     return {value: registry.vault, via: "deployments.json", source: `contracts/deployments/${AEVUM_CHAIN_ID}.json`};
   }
-  return {value: FALLBACK_VAULT, via: "built-in", source: "agent/src/config.ts"};
+  const known = resolveVaultAddress();
+  if (known === undefined) {
+    throw new ConfigError(
+      `No vault is known for chain ${AEVUM_CHAIN_ID}. Set HOLD8_VAULT or pass --vault=0x…`,
+    );
+  }
+  return {value: known, via: "built-in", source: "@aevum/sdk PREAUTH_VAULT"};
 }
 
 /** The RPC URL. Env wins; the SDK's constant is the default. */
