@@ -6,11 +6,12 @@ import {env, inspectEnv} from "@/lib/env";
  * GET /api/health — one request that answers "is this deploy pointed at the
  * right chain, and is the chain answering?"
  *
- * It is deliberately more than a liveness ping. The top hard fact in CLAUDE.md
- * is that tUSD8 has **6 decimals, not 18**; a README can only claim that,
- * whereas this endpoint proves it against the live contract on every call. Same
- * for chain id 44005. One `curl` is enough for a reviewer — and for CI, which
- * smoke-tests this URL with `curl --fail` right after each deploy.
+ * It is deliberately more than a liveness ping. The most expensive mistake
+ * available on this chain is tUSD8's decimals — it has **6, not 18**, so
+ * `parseEther("1")` is one million tUSD8 — and a README can only *claim* the
+ * right number, whereas this endpoint proves it against the live contract on
+ * every call. Same for chain id 44005. One `curl` is enough for a reviewer —
+ * and for CI, which smoke-tests this URL with `curl --fail` after each deploy.
  */
 
 // The whole point is a fresh probe of the chain, so nothing here may be
