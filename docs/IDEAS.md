@@ -1,5 +1,76 @@
 # Idea selection — landscape scan + shortlist
 
+> ## ⚠ CORRECTION (27 Nov 2026) — the originality claim below was wrong
+>
+> **What the scan actually covered.** The 20 Nov scan enumerated *other Aevum
+> Builder Challenge #1 repositories* and nothing else. That is stated in the
+> heading below ("scan of public Challenge #1 repos") but the conclusion drawn
+> from it was not scoped to match: option A says "nothing in the scan does
+> auth/capture/void", and the recommendation then reads as a claim about the
+> wider ecosystem. It was never evidence about the wider ecosystem.
+>
+> **What the scan therefore missed.** Coinbase and Base shipped the
+> [Commerce Payments Protocol](https://github.com/base/commerce-payments) in
+> March 2025: MIT licensed, six audit reports in its `audits/` directory (three
+> Coinbase Protocol Security, three Cantina/Spearbit), live on Base mainnet. Its
+> `AuthCaptureEscrow` has `authorize`, `capture`, `charge`, `void`, `reclaim` and
+> `refund`, supports partial captures, and carries an `authorizationExpiry` after
+> which the payer reclaims. Scoped, capped, revocable agent spend authority is
+> likewise established prior art —
+> [ERC-7715](https://eips.ethereum.org/EIPS/eip-7715) wallet execution
+> permissions, [Base Account Spend Permissions](https://docs.base.org/base-account/improve-ux/spend-permissions),
+> with [ERC-3009](https://eips.ethereum.org/EIPS/eip-3009) as the signed-
+> authorization primitive underneath. And
+> [HoldSpec](https://arxiv.org/abs/2610.14419) (arXiv:2610.14419, Oct 2026) has
+> already modelled the card/PSP hold lifecycle in TLA+.
+>
+> A judge who knows this space would find all of it in a minute, so the claim is
+> corrected here rather than quietly deleted.
+>
+> **The corrected claim.** The hold *state machine* is not novel. What is
+> defensible is (1) the mandate enforced as hold-state invariants inside the same
+> contract — per-capture cap, cumulative cap, hard expiry, instant revocation —
+> where the Commerce Payments Protocol carries only a per-payment `maxAmount` and
+> ERC-7715 / Spend Permissions put policy in a separate contract composed by a
+> trusted operator; (2) a different authority model — in `AuthCaptureEscrow`,
+> `authorize`, `capture` and `void` are each `onlySender(paymentInfo.operator)`
+> and `reclaim` is `onlySender(paymentInfo.payer)`, whereas Hold8 has no operator
+> role at all, the merchant voids, and `reclaim` after expiry is permissionless so
+> a lost payer key cannot strand a hold; (3) a deterministic worker rather than a
+> trusted operator EOA; (4) a written state machine, storage layout, invariant set
+> and full revert matrix produced before the code — the gap HoldSpec names, filled
+> for an on-chain escrow; and (5) none of it existing on Aevum, which is what
+> makes the deployment and `packages/aevum-sdk` a real ecosystem contribution.
+>
+> Note one thing we must *not* claim: barring capture at and after expiry is not a
+> differentiator. The Commerce Payments Protocol reverts `AfterAuthorizationExpiry`
+> on exactly the same condition. Convergence, not novelty.
+>
+> **What the re-scan of the challenge field did confirm (27 Nov).** Across the
+> identifiable Challenge #1 repositories, **none implements authorize / capture /
+> void**; every `captur*` match was a false positive (screen capture for a demo
+> video, or a PayPal sandbox), every `void*` match meant "cancel an unpaid
+> invoice", and `pre-?auth*` matched one repository where it means an allowance
+> ceiling rather than an escrowed per-transaction hold. **Partial capture appears
+> nowhere.** Three submissions reach for the card-rail analogy as motivation and
+> none builds the primitive.
+>
+> **But the agent-mandate cluster is the most crowded in the field** — 25+
+> repositories, several with deployed contracts, large test suites, SDKs and UIs —
+> and per-capture cap, cumulative cap, expiry and instant revocation is what
+> almost all of them built. Invoice / escrow / paylink is comparably crowded
+> (~25), Confirmation of Payee ~8, streaming/payroll ~5.
+>
+> **Consequence for the pitch.** Lead with the hold lifecycle: an escrowed hold, a
+> mandatory expiry, partial capture, and void / close / expiry returning every
+> un-captured unit. Present the mandate as the safety control governing *who may
+> capture a hold*, not as the headline — as a headline it reads as crowd-following
+> against 25 competitors, and as a control it answers the safety criterion
+> cleanly. The two halves are not in tension and should be stated together: within
+> this challenge the hold lifecycle is unclaimed, and in the wider ecosystem the
+> Commerce Payments Protocol already ships an audited authorize-and-capture escrow
+> on Base. See `README.md` → "Prior work".
+
 > ## ✅ DECIDED (20 Nov): **Option A — Auth / Capture / Void**, shipped as **Hold8**,
 > with option C (scoped agent mandates) as the permission layer underneath, and a
 > **deterministic** agent performing autonomous captures inside its mandate.
@@ -57,6 +128,11 @@ partial capture, incremental auth, and a merchant dashboard.
 - Safety **5** — holds are capped and expire by construction; payer can see and reclaim.
 - Ecosystem **5** — ships as a reusable standard + SDK other builders adopt.
 - Feasibility: **good.** Core contract is ~200 lines, the demo is visual and crisp.
+
+> The "Innovation **5**" line above is the claim corrected at the top of this
+> file. "Nothing in the scan does auth/capture/void" was true of the scan and
+> false of the ecosystem, because the scan only looked at Challenge #1
+> repositories. Read the correction block before quoting this score anywhere.
 
 ### B. HTTP 402 metered billing for machine-to-machine APIs
 
