@@ -125,8 +125,10 @@ contract PreAuthVault is IPreAuthVault, ReentrancyGuard {
     function increaseAuthorization(uint256 id, uint256 extra) external nonReentrant {
         Hold storage hold = _holds[id];
         _requireActive(id, hold);
-        _requireNotExpired(id, hold);
+        // Identity before timing, so someone who is not the payer is told that
+        // rather than being told about an expiry that was never their business.
         if (msg.sender != hold.payer) revert NotPayer(id, msg.sender);
+        _requireNotExpired(id, hold);
         if (extra == 0) revert ZeroAmount();
 
         uint128 credited = _pullFunds(msg.sender, extra);
@@ -176,10 +178,11 @@ contract PreAuthVault is IPreAuthVault, ReentrancyGuard {
 
         emit HoldVoided(id, payer, refund);
 
-        // A void with nothing left to return is legitimate: the merchant
-        // captured the full amount with `capture` and is tidying up. There is
-        // simply no transfer to make.
-        if (refund > 0) asset.safeTransfer(payer, refund);
+        // `refund` is always positive here: a capture that exhausts a hold sets
+        // `Captured`, which is terminal, so an Active hold always has something
+        // left. No zero-amount guard, because a branch that cannot be taken is
+        // a branch nobody can reason about.
+        asset.safeTransfer(payer, refund);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -202,7 +205,9 @@ contract PreAuthVault is IPreAuthVault, ReentrancyGuard {
 
         emit HoldReclaimed(id, payer, msg.sender, refund);
 
-        if (refund > 0) asset.safeTransfer(payer, refund);
+        // Positive for the same reason as in {void}: an Active hold always has
+        // an un-captured remainder.
+        asset.safeTransfer(payer, refund);
     }
 
     /*//////////////////////////////////////////////////////////////
@@ -320,16 +325,30 @@ contract PreAuthVault is IPreAuthVault, ReentrancyGuard {
         if (amount == 0) revert ZeroAmount();
 
         uint128 amount128 = _toUint128(amount);
-        uint128 left = hold.amount - hold.captured;
-        if (amount128 > left) revert CaptureExceedsRemaining(id, amount128, left);
 
         address merchant = hold.merchant;
         address payer = hold.payer;
         bool isAgent = msg.sender != merchant;
 
-        // Authority check. An agent's caps are consumed here and nowhere else,
-        // so there is exactly one place where delegated spend is accounted.
+        // Closing a hold discards the merchant's remaining authorization, which
+        // is a decision only the merchant gets to make. Without this line a
+        // mandate capped at 1 tUSD8 per capture could close a 500 tUSD8 hold
+        // with a one-unit capture: no money reaches the agent, but the
+        // merchant's authorization is destroyed, and the blast radius would be
+        // every live hold of that merchant rather than the mandate's totalCap.
+        if (isAgent && close) revert AgentMayNotClose(id, msg.sender);
+
+        // Authority before amount. An unauthorized caller must always be told
+        // they are not authorized — if the remaining-amount check came first, a
+        // stranger asking for too much would get CaptureExceedsRemaining and
+        // learn nothing about why they were really refused.
+        //
+        // An agent's caps are consumed here and nowhere else, so there is
+        // exactly one place where delegated spend is accounted.
         if (isAgent) _consumeMandate(id, merchant, msg.sender, amount128);
+
+        uint128 left = hold.amount - hold.captured;
+        if (amount128 > left) revert CaptureExceedsRemaining(id, amount128, left);
 
         uint128 newCaptured = hold.captured + amount128;
         hold.captured = newCaptured;
@@ -352,8 +371,12 @@ contract PreAuthVault is IPreAuthVault, ReentrancyGuard {
         if (closed) _stats.holdsCaptured += 1;
         if (refund > 0) _stats.totalReturned += refund;
 
+        // A distinct event, deliberately not HoldVoided: this hold ends in
+        // `Captured`, so an indexer counting HoldVoided logs would disagree with
+        // stats().holdsVoided. Each release path gets its own event and the
+        // logs reconcile with the counters.
         emit HoldCaptured(id, merchant, msg.sender, amount128, newCaptured, isAgent, closed);
-        if (refund > 0) emit HoldVoided(id, payer, refund);
+        if (refund > 0) emit RemainderReleased(id, payer, refund);
 
         asset.safeTransfer(merchant, amount128);
         if (refund > 0) asset.safeTransfer(payer, refund);
@@ -377,10 +400,17 @@ contract PreAuthVault is IPreAuthVault, ReentrancyGuard {
             revert ExceedsPerCaptureCap(amount, mandate.perCaptureCap);
         }
 
-        uint128 wouldSpend = mandate.spent + amount;
-        if (wouldSpend > mandate.totalCap) revert ExceedsTotalCap(wouldSpend, mandate.totalCap);
+        // Widened before adding, like {increaseAuthorization}: an addition that
+        // overflowed uint128 would panic (0x11) instead of reverting with the
+        // named ExceedsTotalCap, and a panic is unreadable in a toast. Not
+        // reachable with tUSD8's supply, but the cap check should fail as a cap
+        // check at any supply.
+        uint256 wouldSpend = uint256(mandate.spent) + uint256(amount);
+        if (wouldSpend > mandate.totalCap) {
+            revert ExceedsTotalCap(_toUint128(wouldSpend), mandate.totalCap);
+        }
 
-        mandate.spent = wouldSpend;
+        mandate.spent = uint128(wouldSpend);
     }
 
     /// @dev Pull tokens in and return what actually arrived.
