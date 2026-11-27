@@ -13,6 +13,8 @@ import {
   labelTusd8,
   shortenHex,
   type Hold8Event,
+  type Solvency,
+  type Stats,
 } from "@aevum/sdk";
 import {privateKeyToAccount} from "viem/accounts";
 import type {Address} from "viem";
@@ -50,6 +52,8 @@ import {
   discoverMandates,
   pinFees,
   readMandateSnapshot,
+  readSolvency,
+  readStats,
   readVaultView,
   sendAndWait,
   simulateCapture,
@@ -420,7 +424,16 @@ async function runTick(args: TickArgs): Promise<bigint> {
 
   if (options.execute) await executePlan(args, view, plan);
 
-  out.lines(renderFooter(view));
+  // Re-read the counters rather than printing the ones from the top of the
+  // tick. After a capture or a sweep those are already wrong, and a footer that
+  // reports pre-action state under the heading of a run that just acted is
+  // worse than no footer: it is a number nobody can reconcile with the
+  // transaction above it.
+  const [solvency, stats] = options.execute
+    ? await Promise.all([readSolvency(reader, vault), readStats(reader, vault)])
+    : [view.solvency, view.stats];
+
+  out.lines(renderFooter({vault, solvency, stats, settled: options.execute}));
   return view.head.number;
 }
 
@@ -642,12 +655,19 @@ async function renderPlan(args: {
   }
 }
 
-function renderFooter(view: VaultView): string[] {
-  const {stats, solvency} = view;
+function renderFooter(args: {
+  vault: Address;
+  solvency: Solvency;
+  stats: Stats;
+  /** True when these numbers were re-read after the tick acted. */
+  settled: boolean;
+}): string[] {
+  const {stats, solvency} = args;
   return [
     ...renderKeyValues([
-      ["vault", explorer.address(view.vault)],
+      ["vault", explorer.address(args.vault)],
       ["token", `${explorer.token(TUSD8.address)}  (${TUSD8.symbol}, ${TUSD8.decimals} decimals)`],
+      ["read", args.settled ? "after this tick's transactions" : "at the top of this tick"],
       [
         "solvency",
         `${formatTusd8(solvency.balance)} held vs ${formatTusd8(solvency.owed)} owed — ` +
