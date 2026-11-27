@@ -142,6 +142,7 @@ export function HoldList({
               now={now}
               role={role}
               actions={renderActions?.(hold)}
+              linkToHold
             />
           ))}
         </ul>

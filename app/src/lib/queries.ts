@@ -4,6 +4,7 @@ import {
   erc20Abi,
   hold8Abi,
   MAX_HOLD_DURATION,
+  readHold,
   readHolds,
   readMandate,
   readMandateHeadroom,
@@ -46,6 +47,7 @@ const keys = {
   all: ["hold8", VAULT_ADDRESS] as const,
   overview: () => [...keys.all, "overview"] as const,
   holds: () => [...keys.all, "holds"] as const,
+  hold: (id: bigint | null) => [...keys.all, "hold", id === null ? null : id.toString()] as const,
   mandate: (merchant: Address | undefined, agent: Address | undefined) =>
     [...keys.all, "mandate", merchant ?? null, agent ?? null] as const,
   funds: (owner: Address | undefined) => [...keys.all, "funds", owner ?? null] as const,
@@ -104,6 +106,44 @@ export function useHolds(): UseQueryResult<IdentifiedHold[]> {
       if (ids.length === 0) return [];
       const holds = await readHolds(client, vault, ids);
       return holds.map((hold, index) => ({...hold, id: ids[index]!}));
+    },
+  });
+}
+
+/**
+ * One hold by id, for `/holds/[id]`.
+ *
+ * `nextHoldId` is read alongside it in the same batch because the contract
+ * cannot distinguish "never opened" from "opened and then zeroed" — both answer
+ * `state: None`. An id at or above `nextHoldId` has genuinely never existed,
+ * which is a different sentence to show a reader than a hold that does exist,
+ * and the ceiling is what lets the page say which.
+ *
+ * Deliberately not `useHolds().find(…)`: a shared link should cost two
+ * `eth_call`s in one round trip, not one per hold the vault has ever opened.
+ */
+export type HoldView = {
+  /** `null` when the id is at or above `nextHoldId` — it was never opened. */
+  hold: IdentifiedHold | null;
+  /** The exclusive ceiling on ids that exist. */
+  nextHoldId: bigint;
+};
+
+export function useHold(id: bigint | null): UseQueryResult<HoldView> {
+  return useQuery({
+    queryKey: keys.hold(id),
+    enabled: VAULT_ADDRESS !== null && id !== null,
+    refetchInterval: POLL_MS,
+    queryFn: async (): Promise<HoldView> => {
+      const vault = requireVault();
+      if (id === null) throw new Error("No hold id to read.");
+      const client = publicClient();
+      const [nextHoldId, hold] = await Promise.all([
+        readNextHoldId(client, vault),
+        readHold(client, vault, id),
+      ]);
+      if (id <= 0n || id >= nextHoldId) return {hold: null, nextHoldId};
+      return {hold: {...hold, id}, nextHoldId};
     },
   });
 }
