@@ -507,3 +507,505 @@ contract PreAuthVaultIncreaseAuthorizationTest is VaultFixture {
         vault.increaseAuthorization(id, extra);
     }
 }
+
+/*//////////////////////////////////////////////////////////////////////////////
+                                   CAPTURE
+//////////////////////////////////////////////////////////////////////////////*/
+
+contract PreAuthVaultCaptureTest is VaultFixture {
+    function test_capture_theFullAmount_paysTheMerchantAndClosesTheHold() public {
+        uint256 id = _openHold(200);
+        uint64 expiry = vault.getHold(id).expiry;
+
+        _capture(merchant, id, 200);
+
+        _assertHold(
+            id,
+            payer,
+            merchant,
+            _tusd8_128(200),
+            _tusd8_128(200),
+            expiry,
+            IPreAuthVault.HoldState.Captured,
+            "a hold exhausted by a single capture"
+        );
+        assertEq(token.balanceOf(merchant), _tusd8(200), "the merchant received the full amount");
+        assertEq(token.balanceOf(address(vault)), 0, "the vault kept nothing");
+        assertEq(vault.remaining(id), 0, "a terminal hold has nothing remaining");
+        _assertHeld(0, "after a full capture");
+    }
+
+    /// @dev The claim in the brief: an exact capture is terminal on its own. No
+    ///      `captureAndClose`, no second transaction, no waiting for expiry.
+    function test_capture_exhaustingTheHold_becomesCapturedWithoutCaptureAndClose() public {
+        uint256 id = _openHold(200);
+        _capture(merchant, id, 120);
+
+        assertEq(
+            uint8(vault.getHold(id).state),
+            uint8(IPreAuthVault.HoldState.Active),
+            "a partial capture leaves the hold active"
+        );
+
+        _capture(merchant, id, 80);
+
+        assertEq(
+            uint8(vault.getHold(id).state),
+            uint8(IPreAuthVault.HoldState.Captured),
+            "the capture that exhausts the hold closes it by itself"
+        );
+        IPreAuthVault.Stats memory s = vault.stats();
+        assertEq(s.holdsCaptured, 1, "the hold is counted as captured exactly once");
+        assertEq(s.totalReturned, 0, "nothing was returned: the merchant took all of it");
+    }
+
+    function test_capture_partialAmount_leavesTheHoldActive() public {
+        uint256 id = _openHold(200);
+
+        _capture(merchant, id, 75);
+
+        _assertHold(
+            id,
+            payer,
+            merchant,
+            _tusd8_128(200),
+            _tusd8_128(75),
+            vault.getHold(id).expiry,
+            IPreAuthVault.HoldState.Active,
+            "after a partial capture"
+        );
+        assertEq(token.balanceOf(merchant), _tusd8(75), "the merchant got exactly what it took");
+        assertEq(vault.remaining(id), _tusd8_128(125), "the remainder stays capturable");
+        _assertHeld(_tusd8(125), "after a partial capture");
+    }
+
+    function test_capture_twoPartialsThenCaptureAndClose_returnsTheRemainder() public {
+        uint256 id = _openHold(200);
+        uint256 payerBefore = token.balanceOf(payer);
+
+        _capture(merchant, id, 50);
+        _capture(merchant, id, 30);
+        _captureAndClose(merchant, id, 20);
+
+        assertEq(token.balanceOf(merchant), _tusd8(100), "the merchant captured 50 + 30 + 20");
+        assertEq(
+            token.balanceOf(payer),
+            payerBefore + _tusd8(100),
+            "every un-captured base unit went back to the payer"
+        );
+        assertEq(
+            uint8(vault.getHold(id).state),
+            uint8(IPreAuthVault.HoldState.Captured),
+            "captureAndClose leaves the hold Captured"
+        );
+        _assertHeld(0, "after a three-step capture and close");
+    }
+
+    /// @dev Boundary: capturing exactly what is left is the common last slice.
+    function test_capture_exactlyTheRemainingAmount_succeeds() public {
+        uint256 id = _openHold(200);
+        _capture(merchant, id, 140);
+
+        uint128 left = vault.remaining(id);
+        vm.prank(merchant);
+        vault.capture(id, left);
+
+        assertEq(token.balanceOf(merchant), _tusd8(200), "the two captures sum to the hold");
+        assertEq(vault.remaining(id), 0, "nothing is left");
+        _assertHeld(0, "after capturing exactly the remainder");
+    }
+
+    /// @dev Boundary: a capture is legal right up to, but not including, expiry.
+    function test_capture_oneSecondBeforeExpiry_succeeds() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.warp(uint256(expiry) - 1);
+
+        _capture(merchant, id, 200);
+
+        assertEq(
+            token.balanceOf(merchant), _tusd8(200), "a capture at expiry - 1 second is still valid"
+        );
+    }
+
+    function test_capture_ofTheSmallestUnit_succeeds() public {
+        uint256 id = _openHold(200);
+
+        vm.prank(merchant);
+        vault.capture(id, ONE_BASE_UNIT);
+
+        assertEq(
+            token.balanceOf(merchant), ONE_BASE_UNIT, "a one-base-unit capture is representable"
+        );
+        assertEq(
+            vault.remaining(id), _tusd8_128(200) - 1, "the remainder drops by exactly one base unit"
+        );
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                                 EVENTS
+    //////////////////////////////////////////////////////////////*/
+
+    function test_capture_byTheMerchant_emitsHoldCapturedOpenAndNotAgent() public {
+        uint256 id = _openHold(200);
+
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.HoldCaptured(
+            id, merchant, merchant, _tusd8_128(60), _tusd8_128(60), false, false
+        );
+
+        vm.prank(merchant);
+        vault.capture(id, _tusd8(60));
+    }
+
+    function test_capture_byTheMerchant_exhausting_emitsHoldCapturedClosedAndNotAgent() public {
+        uint256 id = _openHold(200);
+        _capture(merchant, id, 60);
+
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.HoldCaptured(
+            id, merchant, merchant, _tusd8_128(140), _tusd8_128(200), false, true
+        );
+
+        vm.prank(merchant);
+        vault.capture(id, _tusd8(140));
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                                 REVERTS
+    //////////////////////////////////////////////////////////////*/
+
+    function test_capture_zeroAmount_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(IPreAuthVault.ZeroAmount.selector);
+        vm.prank(merchant);
+        vault.capture(id, 0);
+    }
+
+    function test_capture_onAnUnopenedHold_reverts() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, 42, IPreAuthVault.HoldState.None
+            )
+        );
+        vm.prank(merchant);
+        vault.capture(42, _tusd8(1));
+    }
+
+    function test_capture_onACapturedHold_reverts() public {
+        uint256 id = _capturedHold(100);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Captured
+            )
+        );
+        vm.prank(merchant);
+        vault.capture(id, _tusd8(1));
+    }
+
+    function test_capture_onAVoidedHold_reverts() public {
+        uint256 id = _voidedHold(100);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Voided
+            )
+        );
+        vm.prank(merchant);
+        vault.capture(id, _tusd8(1));
+    }
+
+    function test_capture_onAReclaimedHold_reverts() public {
+        uint256 id = _reclaimedHold(100);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Reclaimed
+            )
+        );
+        vm.prank(merchant);
+        vault.capture(id, _tusd8(1));
+    }
+
+    /// @dev Boundary, and the payer's whole guarantee: at `block.timestamp ==
+    ///      expiry` the merchant can no longer take the money.
+    function test_capture_atExpiry_reverts() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.warp(expiry);
+
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.HoldExpired.selector, id, expiry));
+        vm.prank(merchant);
+        vault.capture(id, _tusd8(1));
+    }
+
+    function test_capture_afterExpiry_reverts() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.warp(uint256(expiry) + 30 days);
+
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.HoldExpired.selector, id, expiry));
+        vm.prank(merchant);
+        vault.capture(id, _tusd8(1));
+    }
+
+    function test_capture_moreThanTheHold_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.CaptureExceedsRemaining.selector, id, _tusd8_128(201), _tusd8_128(200)
+            )
+        );
+        vm.prank(merchant);
+        vault.capture(id, _tusd8(201));
+    }
+
+    function test_capture_oneBaseUnitMoreThanTheRemainder_reverts() public {
+        uint256 id = _openHold(200);
+        _capture(merchant, id, 150);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.CaptureExceedsRemaining.selector,
+                id,
+                _tusd8_128(50) + 1,
+                _tusd8_128(50)
+            )
+        );
+        vm.prank(merchant);
+        vault.capture(id, _tusd8(50) + ONE_BASE_UNIT);
+    }
+
+    function test_capture_byAStranger_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.NotAuthorizedToCapture.selector, id, stranger)
+        );
+        vm.prank(stranger);
+        vault.capture(id, _tusd8(1));
+    }
+
+    /// @dev The payer escrowed the money but cannot pay themselves out of it:
+    ///      the only non-merchant destination for a hold is a release.
+    function test_capture_byThePayerOnTheirOwnHold_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.NotAuthorizedToCapture.selector, id, payer)
+        );
+        vm.prank(payer);
+        vault.capture(id, _tusd8(1));
+    }
+
+    function test_capture_amountAboveUint128_reverts() public {
+        uint256 id = _openHold(200);
+        uint256 amount = uint256(type(uint128).max) + 1;
+
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.AmountTooLarge.selector, amount));
+        vm.prank(merchant);
+        vault.capture(id, amount);
+    }
+}
+
+/*//////////////////////////////////////////////////////////////////////////////
+                              CAPTURE AND CLOSE
+//////////////////////////////////////////////////////////////////////////////*/
+
+contract PreAuthVaultCaptureAndCloseTest is VaultFixture {
+    function test_captureAndClose_paysTheMerchantAndRefundsThePayerInOneTx() public {
+        uint256 id = _openHold(200);
+        uint256 payerBefore = token.balanceOf(payer);
+        uint64 expiry = vault.getHold(id).expiry;
+
+        _captureAndClose(merchant, id, 140);
+
+        _assertHold(
+            id,
+            payer,
+            merchant,
+            _tusd8_128(200),
+            _tusd8_128(140),
+            expiry,
+            IPreAuthVault.HoldState.Captured,
+            "after captureAndClose"
+        );
+        assertEq(token.balanceOf(merchant), _tusd8(140), "the merchant took 140 of the 200 held");
+        assertEq(
+            token.balanceOf(payer), payerBefore + _tusd8(60), "the payer got the other 60 back"
+        );
+        assertEq(token.balanceOf(address(vault)), 0, "the vault kept nothing");
+        assertEq(vault.remaining(id), 0, "a closed hold has nothing remaining");
+        _assertHeld(0, "after captureAndClose");
+    }
+
+    function test_captureAndClose_emitsHoldCapturedClosedThenHoldVoidedForTheRefund() public {
+        uint256 id = _openHold(200);
+
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.HoldCaptured(
+            id, merchant, merchant, _tusd8_128(140), _tusd8_128(140), false, true
+        );
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.HoldVoided(id, payer, _tusd8_128(60));
+
+        vm.prank(merchant);
+        vault.captureAndClose(id, _tusd8(140));
+    }
+
+    /// @dev Boundary: closing with exactly the remainder refunds nothing, so no
+    ///      {HoldVoided} is emitted and `totalReturned` does not move.
+    function test_captureAndClose_withExactlyTheRemainder_refundsNothing() public {
+        uint256 id = _openHold(200);
+        uint256 payerBefore = token.balanceOf(payer);
+
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.HoldCaptured(
+            id, merchant, merchant, _tusd8_128(200), _tusd8_128(200), false, true
+        );
+
+        _captureAndClose(merchant, id, 200);
+
+        assertEq(token.balanceOf(payer), payerBefore, "there was nothing to refund");
+        IPreAuthVault.Stats memory s = vault.stats();
+        assertEq(s.totalReturned, 0, "an exact close returns nothing");
+        assertEq(s.holdsCaptured, 1, "the hold is still counted as captured");
+        _assertHeld(0, "after an exact captureAndClose");
+    }
+
+    function test_captureAndClose_afterPartialCaptures_refundsOnlyWhatIsLeft() public {
+        uint256 id = _openHold(200);
+        _capture(merchant, id, 90);
+        uint256 payerBefore = token.balanceOf(payer);
+
+        _captureAndClose(merchant, id, 10);
+
+        assertEq(token.balanceOf(merchant), _tusd8(100), "90 + 10 captured");
+        assertEq(token.balanceOf(payer), payerBefore + _tusd8(100), "the other 100 went home");
+        assertEq(
+            vault.getHold(id).captured, _tusd8_128(100), "captured is cumulative across both calls"
+        );
+    }
+
+    function test_captureAndClose_ofTheSmallestUnit_returnsAlmostEverything() public {
+        uint256 id = _openHold(200);
+        uint256 payerBefore = token.balanceOf(payer);
+
+        vm.prank(merchant);
+        vault.captureAndClose(id, ONE_BASE_UNIT);
+
+        assertEq(token.balanceOf(merchant), ONE_BASE_UNIT, "the merchant took one base unit");
+        assertEq(
+            token.balanceOf(payer),
+            payerBefore + _tusd8(200) - ONE_BASE_UNIT,
+            "the payer got everything bar the one base unit captured"
+        );
+        _assertHeld(0, "after a one-base-unit captureAndClose");
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                                 REVERTS
+    //////////////////////////////////////////////////////////////*/
+
+    function test_captureAndClose_zeroAmount_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(IPreAuthVault.ZeroAmount.selector);
+        vm.prank(merchant);
+        vault.captureAndClose(id, 0);
+    }
+
+    function test_captureAndClose_onAnUnopenedHold_reverts() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, 42, IPreAuthVault.HoldState.None
+            )
+        );
+        vm.prank(merchant);
+        vault.captureAndClose(42, _tusd8(1));
+    }
+
+    function test_captureAndClose_onACapturedHold_reverts() public {
+        uint256 id = _capturedHold(100);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Captured
+            )
+        );
+        vm.prank(merchant);
+        vault.captureAndClose(id, _tusd8(1));
+    }
+
+    function test_captureAndClose_onAVoidedHold_reverts() public {
+        uint256 id = _voidedHold(100);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Voided
+            )
+        );
+        vm.prank(merchant);
+        vault.captureAndClose(id, _tusd8(1));
+    }
+
+    function test_captureAndClose_onAReclaimedHold_reverts() public {
+        uint256 id = _reclaimedHold(100);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Reclaimed
+            )
+        );
+        vm.prank(merchant);
+        vault.captureAndClose(id, _tusd8(1));
+    }
+
+    function test_captureAndClose_atExpiry_reverts() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.warp(expiry);
+
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.HoldExpired.selector, id, expiry));
+        vm.prank(merchant);
+        vault.captureAndClose(id, _tusd8(1));
+    }
+
+    function test_captureAndClose_moreThanTheRemainder_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.CaptureExceedsRemaining.selector,
+                id,
+                _tusd8_128(200) + 1,
+                _tusd8_128(200)
+            )
+        );
+        vm.prank(merchant);
+        vault.captureAndClose(id, _tusd8(200) + ONE_BASE_UNIT);
+    }
+
+    function test_captureAndClose_byAStranger_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.NotAuthorizedToCapture.selector, id, stranger)
+        );
+        vm.prank(stranger);
+        vault.captureAndClose(id, _tusd8(1));
+    }
+
+    function test_captureAndClose_byThePayer_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.NotAuthorizedToCapture.selector, id, payer)
+        );
+        vm.prank(payer);
+        vault.captureAndClose(id, _tusd8(1));
+    }
+}
