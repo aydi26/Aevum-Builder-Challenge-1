@@ -4,6 +4,7 @@ pragma solidity 0.8.24;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {PreAuthVault} from "../src/PreAuthVault.sol";
 import {IPreAuthVault} from "../src/interfaces/IPreAuthVault.sol";
 import {MockFeeToken} from "./mocks/MockFeeToken.sol";
@@ -2382,13 +2383,25 @@ contract PreAuthVaultAccountingTest is VaultFixture {
         _assertHeld(0, "every hold settled");
     }
 
-    /// @dev `captureAndClose` ends in `Captured`, so its refund does not ride
-    ///      {HoldVoided} and `holdsVoided` does not move. `totalReturned` is the
-    ///      counter that accounts for the released remainder.
+    /// @dev The indexer-reconciliation property, pinned by counting real logs
+    ///      rather than by a comment. `captureAndClose` ends in `Captured`, so
+    ///      its refund must not ride {HoldVoided}: an indexer counting those
+    ///      logs would then report one more void than `stats().holdsVoided`.
+    ///      {RemainderReleased} carries it instead, and `totalReturned` is what
+    ///      reconciles the released amount across all three paths.
     function test_stats_captureAndCloseCountsAsCapturedNotVoided() public {
         uint256 id = _openHold(200);
 
+        vm.recordLogs();
         _captureAndClose(merchant, id, 140);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+
+        (uint256 voided, uint256 released, uint256 reclaimed, uint128 amount) =
+            _countReleaseLogs(logs);
+        assertEq(voided, 0, "captureAndClose must not emit HoldVoided: the hold ends Captured");
+        assertEq(released, 1, "captureAndClose emits exactly one RemainderReleased");
+        assertEq(reclaimed, 0, "no reclaim happened");
+        assertEq(amount, _tusd8_128(60), "RemainderReleased carries the refunded remainder");
 
         IPreAuthVault.Stats memory s = vault.stats();
         assertEq(s.holdsCaptured, 1, "a closed hold counts as captured");
@@ -2399,6 +2412,62 @@ contract PreAuthVaultAccountingTest is VaultFixture {
             uint8(IPreAuthVault.HoldState.Captured),
             "the hold's own state agrees with holdsCaptured"
         );
+    }
+
+    /// @dev The same reconciliation over all three release paths at once: one
+    ///      log each, and the counters match the log counts exactly.
+    function test_stats_eachReleasePathEmitsExactlyOneEventOfItsOwnKind() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 closed = _openHold(200, expiry);
+        uint256 voidedHold = _openHold(300, expiry);
+        uint256 reclaimedHold = _openHold(400, expiry);
+
+        vm.recordLogs();
+
+        _captureAndClose(merchant, closed, 140);
+        vm.prank(merchant);
+        vault.void(voidedHold);
+        vm.warp(expiry);
+        vm.prank(keeper);
+        vault.reclaim(reclaimedHold);
+
+        (uint256 voided, uint256 released, uint256 reclaimed,) =
+            _countReleaseLogs(vm.getRecordedLogs());
+        IPreAuthVault.Stats memory s = vault.stats();
+
+        assertEq(released, 1, "one RemainderReleased, from the close");
+        assertEq(voided, 1, "one HoldVoided, from the void");
+        assertEq(reclaimed, 1, "one HoldReclaimed, from the reclaim");
+        assertEq(s.holdsVoided, voided, "HoldVoided logs reconcile with holdsVoided");
+        assertEq(s.holdsReclaimed, reclaimed, "HoldReclaimed logs reconcile with holdsReclaimed");
+        assertEq(s.holdsCaptured, 1, "the closed hold is the only captured one");
+        assertEq(
+            s.totalReturned,
+            _tusd8_128(60) + _tusd8_128(300) + _tusd8_128(400),
+            "totalReturned is the sum of all three releases"
+        );
+        _assertHeld(0, "every hold released");
+    }
+
+    /// @dev Counts the three release events by topic0 and returns the amount
+    ///      carried by the last {RemainderReleased} seen.
+    function _countReleaseLogs(Vm.Log[] memory logs)
+        private
+        pure
+        returns (uint256 voided, uint256 released, uint256 reclaimed, uint128 releasedAmount)
+    {
+        for (uint256 i = 0; i < logs.length; i++) {
+            if (logs[i].topics.length == 0) continue;
+            bytes32 topic = logs[i].topics[0];
+            if (topic == IPreAuthVault.HoldVoided.selector) {
+                voided++;
+            } else if (topic == IPreAuthVault.RemainderReleased.selector) {
+                released++;
+                releasedAmount = abi.decode(logs[i].data, (uint128));
+            } else if (topic == IPreAuthVault.HoldReclaimed.selector) {
+                reclaimed++;
+            }
+        }
     }
 
     function test_solvency_reportsTheLiveBalanceAndTheObligation() public {
