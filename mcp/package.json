@@ -1,0 +1,34 @@
+{
+  "name": "@aevum/mcp",
+  "version": "0.1.0",
+  "description": "Model Context Protocol server for Hold8 — authorize / capture / void for tUSD8 on the Aevum testnet (QDay.io). Read-only by default; unsigned transactions for the caller's own wallet.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "bin": {
+    "aevum-hold8-mcp": "./dist/index.js"
+  },
+  "files": ["dist", "README.md"],
+  "keywords": ["mcp", "model-context-protocol", "aevum", "qday", "tusd8", "hold8", "payments"],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@aevum/sdk": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "viem": "^2.21.54",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.4"
+  }
+}
