@@ -2,8 +2,10 @@
 pragma solidity 0.8.24;
 
 import {IERC20Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {PreAuthVault} from "../src/PreAuthVault.sol";
 import {IPreAuthVault} from "../src/interfaces/IPreAuthVault.sol";
+import {MockFeeToken} from "./mocks/MockFeeToken.sol";
 import {VaultFixture} from "./helpers/VaultFixture.sol";
 
 /*//////////////////////////////////////////////////////////////////////////////
@@ -2100,5 +2102,383 @@ contract PreAuthVaultAgentCaptureTest is VaultFixture {
             "only the captured base unit is charged against the mandate"
         );
         _assertHeld(0, "after an agent closed the hold");
+    }
+}
+
+/*//////////////////////////////////////////////////////////////////////////////
+                      ACCOUNTING: totalHeld, solvency, stats
+//////////////////////////////////////////////////////////////////////////////*/
+
+contract PreAuthVaultAccountingTest is VaultFixture {
+    function test_totalHeld_andSolvency_trackEveryOperation() public {
+        _assertHeld(0, "nothing opened yet");
+
+        uint64 expiry = _defaultExpiry();
+        uint256 first = _openHold(100, expiry);
+        _assertHeld(_tusd8(100), "one hold open");
+
+        uint256 second = _openHold(200, expiry);
+        _assertHeld(_tusd8(300), "two holds open");
+
+        vm.prank(payer);
+        vault.increaseAuthorization(first, _tusd8(50));
+        _assertHeld(_tusd8(350), "after a top-up");
+
+        _capture(merchant, first, 40);
+        _assertHeld(_tusd8(310), "after a partial capture");
+
+        _captureAndClose(merchant, first, 10);
+        _assertHeld(_tusd8(200), "after closing the first hold");
+
+        uint256 third = _openHold(300, expiry);
+        _assertHeld(_tusd8(500), "after opening a third hold");
+
+        vm.prank(merchant);
+        vault.void(second);
+        _assertHeld(_tusd8(300), "after voiding the second hold");
+
+        vm.warp(expiry);
+        vm.prank(keeper);
+        vault.reclaim(third);
+        _assertHeld(0, "after reclaiming the last hold");
+
+        assertEq(token.balanceOf(address(vault)), 0, "an idle vault holds no tokens at all");
+    }
+
+    /// @dev Invariant 5 from the spec, on a single hold: everything paid out of a
+    ///      hold sums to exactly what went in. Nothing is created or lost.
+    function test_everyBaseUnitAuthorizedIsEitherCapturedOrReturned() public {
+        uint256 payerBefore = token.balanceOf(payer);
+        uint64 expiry = _defaultExpiry();
+
+        uint256 captured = _openHold(100, expiry);
+        _capture(merchant, captured, 100);
+
+        uint256 closed = _openHold(200, expiry);
+        _captureAndClose(merchant, closed, 120);
+
+        uint256 voided = _openHold(300, expiry);
+        _capture(merchant, voided, 30);
+        vm.prank(merchant);
+        vault.void(voided);
+
+        uint256 reclaimed = _openHold(400, expiry);
+        vm.warp(expiry);
+        vm.prank(keeper);
+        vault.reclaim(reclaimed);
+
+        IPreAuthVault.Stats memory s = vault.stats();
+        assertEq(s.totalAuthorized, _tusd8_128(1_000), "100 + 200 + 300 + 400 authorized");
+        assertEq(
+            uint256(s.totalCaptured) + uint256(s.totalReturned),
+            s.totalAuthorized,
+            "every authorized base unit was either captured or returned"
+        );
+        assertEq(
+            token.balanceOf(merchant),
+            s.totalCaptured,
+            "the merchant's balance is exactly what the stats say it captured"
+        );
+        assertEq(
+            token.balanceOf(payer),
+            payerBefore - s.totalCaptured,
+            "the payer is out exactly what the merchant took"
+        );
+        _assertHeld(0, "every hold settled");
+    }
+
+    function test_stats_countEachEventExactlyOnce() public {
+        uint64 expiry = _defaultExpiry();
+
+        uint256 first = _openHold(100, expiry);
+        uint256 second = _openHold(200, expiry);
+
+        vm.prank(payer);
+        vault.increaseAuthorization(first, _tusd8(50));
+
+        _capture(merchant, first, 40);
+        _captureAndClose(merchant, first, 10);
+
+        uint256 third = _openHold(300, expiry);
+
+        vm.prank(merchant);
+        vault.void(second);
+
+        _grantMandate(100, 100);
+        _capture(agent, third, 60);
+
+        vm.warp(expiry);
+        vm.prank(keeper);
+        vault.reclaim(third);
+
+        IPreAuthVault.Stats memory s = vault.stats();
+        assertEq(s.holdsOpened, 3, "three authorize calls opened three holds");
+        assertEq(s.holdsCaptured, 1, "only the first hold reached Captured");
+        assertEq(s.holdsVoided, 1, "only the second hold was voided");
+        assertEq(s.holdsReclaimed, 1, "only the third hold was reclaimed");
+        assertEq(s.totalAuthorized, _tusd8_128(650), "100 + 200 + 50 top-up + 300");
+        assertEq(s.totalCaptured, _tusd8_128(110), "40 + 10 by the merchant, 60 by the agent");
+        assertEq(s.totalReturned, _tusd8_128(540), "100 closed + 200 voided + 240 reclaimed");
+        assertEq(s.totalAgentCaptured, _tusd8_128(60), "only the agent's 60 was delegated");
+        assertEq(
+            uint256(s.totalCaptured) + uint256(s.totalReturned),
+            s.totalAuthorized,
+            "the counters balance: captured + returned == authorized"
+        );
+        _assertHeld(0, "every hold settled");
+    }
+
+    /// @dev Naming nuance worth knowing before building an indexer:
+    ///      `captureAndClose` emits {HoldVoided} for its refund even though the
+    ///      hold ends in `Captured` and `holdsVoided` does not move. An indexer
+    ///      that counts `HoldVoided` logs will therefore disagree with
+    ///      `stats().holdsVoided`; `totalReturned` is the counter that reconciles.
+    function test_stats_captureAndCloseCountsAsCapturedNotVoided() public {
+        uint256 id = _openHold(200);
+
+        _captureAndClose(merchant, id, 140);
+
+        IPreAuthVault.Stats memory s = vault.stats();
+        assertEq(s.holdsCaptured, 1, "a closed hold counts as captured");
+        assertEq(
+            s.holdsVoided, 0, "holdsVoided counts holds in the Voided state, not refund events"
+        );
+        assertEq(s.totalReturned, _tusd8_128(60), "the refund is still counted in totalReturned");
+        assertEq(
+            uint8(vault.getHold(id).state),
+            uint8(IPreAuthVault.HoldState.Captured),
+            "the hold's own state agrees with holdsCaptured"
+        );
+    }
+
+    function test_solvency_reportsTheLiveBalanceAndTheObligation() public {
+        _openHold(100);
+        _openHold(250);
+
+        (uint256 balance, uint256 owed, bool healthy) = vault.solvency();
+        assertEq(balance, _tusd8(350), "balance is the vault's token balance");
+        assertEq(owed, _tusd8(350), "owed is the sum of every live hold's remainder");
+        assertTrue(healthy, "a vault that holds what it owes is healthy");
+    }
+
+    /// @dev A donation can only ever make the vault over-collateralised. It must
+    ///      not be creditable to any hold, and it must not break the invariant.
+    function test_solvency_survivesAnUnsolicitedDonation() public {
+        uint256 id = _openHold(100);
+
+        vm.prank(stranger);
+        assertTrue(token.transfer(address(vault), _tusd8(500)), "the donation transfer succeeded");
+
+        (uint256 balance, uint256 owed, bool healthy) = vault.solvency();
+        assertEq(balance, _tusd8(600), "the donation shows up in the balance");
+        assertEq(owed, _tusd8(100), "the donation is credited to no hold");
+        assertTrue(healthy, "a surplus is not an insolvency");
+        assertEq(vault.remaining(id), _tusd8_128(100), "the hold is unchanged by a donation");
+
+        vm.prank(merchant);
+        vault.void(id);
+        assertEq(
+            token.balanceOf(address(vault)),
+            _tusd8(500),
+            "voiding returns the hold's amount and leaves the donation stranded, not stolen"
+        );
+        _assertSolvent("after a donation and a void");
+    }
+
+    function test_remaining_isZeroInEveryTerminalState() public {
+        assertEq(vault.remaining(_capturedHold(100)), 0, "a captured hold has nothing remaining");
+        assertEq(vault.remaining(_voidedHold(100)), 0, "a voided hold has nothing remaining");
+        assertEq(vault.remaining(_reclaimedHold(100)), 0, "a reclaimed hold has nothing remaining");
+    }
+
+    /// @dev `getHold` keeps the full record after settlement — the audit trail is
+    ///      the point — while `remaining` reports the live obligation, which is 0.
+    function test_getHold_keepsTheRecordAfterSettlement() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        _captureAndClose(merchant, id, 140);
+
+        _assertHold(
+            id,
+            payer,
+            merchant,
+            _tusd8_128(200),
+            _tusd8_128(140),
+            expiry,
+            IPreAuthVault.HoldState.Captured,
+            "a settled hold keeps its history"
+        );
+    }
+
+    function test_nextHoldId_doesNotAdvanceOnAFailedAuthorize() public {
+        assertEq(vault.nextHoldId(), 1, "nothing opened yet");
+
+        vm.expectRevert(IPreAuthVault.ZeroAmount.selector);
+        vm.prank(payer);
+        vault.authorize(merchant, 0, _defaultExpiry());
+
+        assertEq(vault.nextHoldId(), 1, "a rejected authorize must not consume an id");
+    }
+}
+
+/*//////////////////////////////////////////////////////////////////////////////
+                              FEE-ON-TRANSFER ASSET
+//////////////////////////////////////////////////////////////////////////////*/
+
+/// @dev tUSD8 is not fee-on-transfer. These tests exist to prove a property of
+///      the vault rather than of the asset: a hold is credited with what the
+///      vault *received*, so no token's arithmetic can put the vault's solvency
+///      invariant into deficit.
+contract PreAuthVaultFeeOnTransferTest is VaultFixture {
+    /// @dev 1% burned on every transfer.
+    uint256 internal constant FEE_BPS = 100;
+
+    MockFeeToken internal feeToken;
+    PreAuthVault internal feeVault;
+
+    function setUp() public override {
+        super.setUp();
+        feeToken = new MockFeeToken(FEE_BPS);
+        feeVault = new PreAuthVault(address(feeToken));
+        vm.label(address(feeToken), "fUSD8");
+        vm.label(address(feeVault), "FeeVault");
+
+        feeToken.mint(payer, _tusd8(10_000));
+        vm.prank(payer);
+        feeToken.approve(address(feeVault), type(uint256).max);
+    }
+
+    function test_authorize_creditsTheAmountReceivedNotTheAmountRequested() public {
+        uint256 payerBefore = feeToken.balanceOf(payer);
+
+        vm.prank(payer);
+        uint256 id = feeVault.authorize(merchant, _tusd8(1_000), _defaultExpiry());
+
+        IPreAuthVault.Hold memory hold = feeVault.getHold(id);
+        assertEq(
+            hold.amount,
+            _tusd8_128(990),
+            "a 1% fee means the hold is credited with the 990 that arrived, not the 1000 asked for"
+        );
+        assertEq(
+            feeToken.balanceOf(payer),
+            payerBefore - _tusd8(1_000),
+            "the payer still parted with the full 1000"
+        );
+        assertEq(
+            feeToken.balanceOf(address(feeVault)),
+            _tusd8(990),
+            "the vault holds exactly what it credited"
+        );
+        assertEq(feeVault.totalHeld(), _tusd8(990), "totalHeld matches the credited amount");
+        _assertSolvent(feeVault, IERC20(address(feeToken)), "after a fee-on-transfer authorize");
+    }
+
+    function test_authorize_emitsTheCreditedAmountNotTheRequestedOne() public {
+        uint64 expiry = _defaultExpiry();
+
+        vm.expectEmit(address(feeVault));
+        emit IPreAuthVault.HoldAuthorized(1, payer, merchant, _tusd8_128(990), expiry);
+
+        vm.prank(payer);
+        feeVault.authorize(merchant, _tusd8(1_000), expiry);
+    }
+
+    function test_increaseAuthorization_creditsOnlyWhatArrived() public {
+        vm.prank(payer);
+        uint256 id = feeVault.authorize(merchant, _tusd8(1_000), _defaultExpiry());
+
+        vm.expectEmit(address(feeVault));
+        emit IPreAuthVault.AuthorizationIncreased(id, _tusd8_128(99), _tusd8_128(1_089));
+
+        vm.prank(payer);
+        feeVault.increaseAuthorization(id, _tusd8(100));
+
+        assertEq(
+            feeVault.getHold(id).amount,
+            _tusd8_128(1_089),
+            "990 credited plus 99 credited, not 1100 requested"
+        );
+        _assertSolvent(feeVault, IERC20(address(feeToken)), "after a fee-on-transfer top-up");
+    }
+
+    /// @dev The whole hold can still be captured, and the vault stays solvent:
+    ///      the shortfall is borne by the payer at deposit time and by the
+    ///      merchant at payout time, never by the vault's accounting.
+    function test_capture_ofAFeeTokenHold_keepsTheVaultSolvent() public {
+        vm.prank(payer);
+        uint256 id = feeVault.authorize(merchant, _tusd8(1_000), _defaultExpiry());
+
+        vm.prank(merchant);
+        feeVault.capture(id, _tusd8(990));
+
+        assertEq(
+            feeToken.balanceOf(merchant),
+            _tusd8(990) - (_tusd8(990) * FEE_BPS) / 10_000,
+            "the merchant receives the captured amount less the token's own fee"
+        );
+        assertEq(feeToken.balanceOf(address(feeVault)), 0, "the vault paid out everything it held");
+        assertEq(feeVault.totalHeld(), 0, "the vault owes nothing");
+        _assertSolvent(feeVault, IERC20(address(feeToken)), "after a fee-on-transfer capture");
+    }
+
+    function test_void_ofAFeeTokenHold_keepsTheVaultSolvent() public {
+        vm.prank(payer);
+        uint256 id = feeVault.authorize(merchant, _tusd8(1_000), _defaultExpiry());
+        uint256 payerBefore = feeToken.balanceOf(payer);
+
+        vm.prank(merchant);
+        feeVault.void(id);
+
+        assertEq(
+            feeToken.balanceOf(payer),
+            payerBefore + _tusd8(990) - (_tusd8(990) * FEE_BPS) / 10_000,
+            "the refund is also taxed by the token, and the payer eats that too"
+        );
+        assertEq(feeVault.totalHeld(), 0, "the vault owes nothing after the void");
+        _assertSolvent(feeVault, IERC20(address(feeToken)), "after a fee-on-transfer void");
+    }
+
+    /// @dev A token that takes the entire transfer delivers nothing, so there is
+    ///      no hold to open. Crediting a zero-amount hold would be worse than
+    ///      refusing: the payer would have paid for an empty escrow.
+    function test_authorize_whenTheTokenDeliversNothing_reverts() public {
+        MockFeeToken allFee = new MockFeeToken(10_000);
+        PreAuthVault allFeeVault = new PreAuthVault(address(allFee));
+        allFee.mint(payer, _tusd8(1_000));
+        vm.prank(payer);
+        allFee.approve(address(allFeeVault), type(uint256).max);
+
+        vm.expectRevert(IPreAuthVault.NoTokensReceived.selector);
+        vm.prank(payer);
+        allFeeVault.authorize(merchant, _tusd8(1_000), _defaultExpiry());
+
+        assertEq(allFeeVault.nextHoldId(), 1, "no id was consumed");
+        assertEq(allFeeVault.totalHeld(), 0, "nothing was credited");
+    }
+
+    /// @dev The same guard on the top-up path. A token that reports success while
+    ///      moving nothing is simulated with `vm.mockCall`: {MockFeeToken}'s fee
+    ///      is immutable, and the hold has to be opened by a token that does
+    ///      deliver before the top-up can be attacked.
+    function test_increaseAuthorization_whenTheTokenDeliversNothing_reverts() public {
+        vm.prank(payer);
+        uint256 id = feeVault.authorize(merchant, _tusd8(1_000), _defaultExpiry());
+
+        vm.mockCall(
+            address(feeToken),
+            abi.encodeWithSelector(IERC20.transferFrom.selector),
+            abi.encode(true)
+        );
+
+        vm.expectRevert(IPreAuthVault.NoTokensReceived.selector);
+        vm.prank(payer);
+        feeVault.increaseAuthorization(id, _tusd8(100));
+
+        vm.clearMockedCalls();
+        assertEq(
+            feeVault.getHold(id).amount, _tusd8_128(990), "the rejected top-up changed nothing"
+        );
+        assertEq(feeVault.totalHeld(), _tusd8(990), "the rejected top-up credited nothing");
     }
 }
