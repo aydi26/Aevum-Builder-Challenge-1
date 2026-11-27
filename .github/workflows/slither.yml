@@ -1,0 +1,182 @@
+name: Slither
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FOUNDRY_DISABLE_NIGHTLY_WARNING: "1"
+
+jobs:
+  slither:
+    name: Slither (static analysis)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Required by codeql-action/upload-sarif to write into the repository's
+      # code-scanning database. Not granted on pull requests from forks, which
+      # is why the upload step tolerates failure.
+      security-events: write
+      # Also required by upload-sarif: it reads the workflow run to attach the
+      # analysis to this ref. Omitting it fails the upload with
+      # "Resource not accessible by integration - .../get-a-workflow-run",
+      # which `continue-on-error` then hides as a green step.
+      actions: read
+    steps:
+      # actions/checkout — lib/forge-std is a submodule and the build below
+      # needs it.
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # ./.github/actions/setup-pnpm — Node 24, the pinned pnpm, the pnpm
+      # store cache, and `pnpm install --frozen-lockfile`. Installing before
+      # any forge command is mandatory: OpenZeppelin is resolved from
+      # node_modules through the foundry.toml remapping.
+      - uses: ./.github/actions/setup-pnpm
+
+      # foundry-rs/foundry-toolchain — installs forge. Needed twice over: to
+      # produce the build-info below, and because crytic-compile shells out to
+      # `forge config --json` to classify dependencies even when it is told not
+      # to compile.
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      # actions/setup-python — an isolated interpreter. Ubuntu's system Python
+      # is PEP-668 "externally managed" and refuses a plain `pip install`.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # Slither, installed from a pinned requirements file rather than through
+      # crytic/slither-action.
+      #
+      # The action was the first choice and cannot work on this repo. It runs
+      # in its own container and insists on provisioning the project itself:
+      #
+      #   1. With compilation enabled it runs `npm i -g pnpm && pnpm install`,
+      #      which dies on the broken pnpm pin:
+      #        ERR_PNPM_BROKEN_PNPM_RELEASE: pnpm v11.12.0 is a broken release
+      #   2. With `ignore-compile: true` it skips that, but crytic-compile still
+      #      shells out to `forge config --json`, and `forge` does not exist
+      #      inside the container:
+      #        FileNotFoundError: [Errno 2] No such file or directory: 'forge'
+      #
+      # Both were observed on this branch. Running Slither on the runner
+      # sidesteps them, because node_modules, forge and the artifacts are all
+      # already here. Worth revisiting the action once
+      # package.json#packageManager moves off 11.12.0.
+      - name: Install Slither
+        run: |
+          set -euo pipefail
+          pip install --disable-pip-version-check -r .github/requirements-slither.txt
+          slither --version
+
+      # Hold8 does not exist yet. Until it does there is nothing to analyse, so
+      # skip cleanly rather than leaving a permanently red workflow.
+      - name: Count Solidity sources
+        id: sources
+        run: |
+          set -euo pipefail
+          count=$(find contracts/src -name '*.sol' -type f 2>/dev/null | wc -l | tr -d ' ')
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "Found $count Solidity source file(s) under contracts/src."
+
+      # `--build-info` writes contracts/out/build-info, which is where
+      # crytic-compile reads the AST from (see foundry_out_directory in
+      # slither.config.json — it defaults to ./out, and foundry.toml redirects
+      # artifacts under contracts/). Compiling here rather than letting Slither
+      # do it means it analyses the same artifacts the test job built.
+      - name: Build artifacts for Slither
+        if: steps.sources.outputs.count != '0'
+        run: forge build --build-info
+
+      # Advisory while the contract is still being written: `--fail-on none`
+      # plus continue-on-error. A findings list is input to review, not a merge
+      # gate. Promote to `--fail-on high` once Hold8 is feature-complete.
+      #
+      # `.` is the target, not contracts/src: the Foundry root *is* the
+      # repository root, so pointing Slither at the source directory bypasses
+      # the remappings and fails to resolve OpenZeppelin. filter_paths in
+      # slither.config.json narrows the report back down, dropping lib/,
+      # node_modules/, contracts/test/ and contracts/script/.
+      - name: Run Slither
+        id: slither
+        if: steps.sources.outputs.count != '0'
+        continue-on-error: true
+        env:
+          MARKDOWN_ROOT: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/
+        run: |
+          # `set +e` is load-bearing: GitHub runs `run:` as `bash -e {0}`, so
+          # without it the step dies on Slither's exit code before `rc` is ever
+          # captured and nothing reaches the summary.
+          set +e
+          set -uo pipefail
+          slither . \
+            --config-file slither.config.json \
+            --ignore-compile \
+            --fail-none \
+            --sarif results.sarif \
+            --checklist \
+            --markdown-root "$MARKDOWN_ROOT" \
+            2> "$RUNNER_TEMP/slither.err" \
+            | tee "$RUNNER_TEMP/slither.md"
+          rc=${PIPESTATUS[0]}
+          cat "$RUNNER_TEMP/slither.err"
+          echo "exit=$rc" >> "$GITHUB_OUTPUT"
+          exit "$rc"
+
+      # github/codeql-action/upload-sarif — publishes the findings to the
+      # Security > Code scanning tab so they appear inline on the PR diff.
+      # Tolerates failure: fork PRs do not get security-events: write, and code
+      # scanning needs GitHub Advanced Security on a private repo.
+      - name: Upload SARIF to code scanning
+        if: hashFiles('results.sarif') != ''
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: results.sarif
+          category: slither
+
+      - name: Job summary
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo '## Slither'
+            echo
+            if [ "$SOURCE_COUNT" = '0' ]; then
+              echo 'Skipped — no Solidity sources under `contracts/src` yet.'
+            else
+              echo "Outcome: \`$SLITHER_OUTCOME\`. Advisory only (\`--fail-on none\`);"
+              echo 'findings are also published to **Security -> Code scanning**'
+              echo 'under the `slither` category. Promote to a merge gate'
+              echo '(`--fail-on high`) once Hold8 is feature-complete.'
+              echo
+              if [ -s "$RUNNER_TEMP/slither.md" ]; then
+                cat "$RUNNER_TEMP/slither.md"
+              else
+                echo '<details><summary>Slither produced no checklist — stderr</summary>'
+                echo
+                echo '```'
+                tail -n 40 "$RUNNER_TEMP/slither.err" 2>/dev/null || echo '(no output)'
+                echo '```'
+                echo
+                echo '</details>'
+              fi
+            fi
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          SOURCE_COUNT: ${{ steps.sources.outputs.count }}
+          SLITHER_OUTCOME: ${{ steps.slither.outcome }}
