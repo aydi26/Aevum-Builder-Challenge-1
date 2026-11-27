@@ -286,6 +286,15 @@ jobs:
       # ./.github/actions/setup-pnpm — Node 24, the pinned pnpm, the pnpm
       # store cache, and `pnpm install --frozen-lockfile`.
       - uses: ./.github/actions/setup-pnpm
+
+      # app/ typechecks against @aevum/sdk's *emitted* .d.ts, not its sources,
+      # so the SDK has to be built first. Without this, `pnpm -r typecheck`
+      # fails with "Cannot find module '@aevum/sdk' or its corresponding type
+      # declarations" — and only in CI, because a dev machine still has a dist/
+      # left over from the last `pnpm dev`.
+      - name: Build @aevum/sdk (emits the .d.ts app/ typechecks against)
+        run: pnpm --filter @aevum/sdk build
+
       - run: pnpm -r --if-present typecheck
 
   # ---------------------------------------------------------------------------
