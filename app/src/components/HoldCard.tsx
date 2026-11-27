@@ -1,6 +1,7 @@
 "use client";
 
 import {capturableAmount, formatExpiry, HoldState, isExpired} from "@aevum/sdk";
+import Link from "next/link";
 import type {ReactNode} from "react";
 
 import {addressLink, VAULT_ADDRESS} from "@/lib/contracts";
@@ -28,6 +29,7 @@ export function HoldCard({
   role,
   actions,
   dense = false,
+  linkToHold = false,
 }: {
   hold: IdentifiedHold;
   now: bigint;
@@ -35,6 +37,11 @@ export function HoldCard({
   role?: "payer" | "merchant";
   actions?: ReactNode;
   dense?: boolean;
+  /**
+   * Turn `#id` into a link to `/holds/[id]`. Off by default so the per-hold
+   * page itself does not render a link to where the reader already is.
+   */
+  linkToHold?: boolean;
 }) {
   const expired = isExpired(hold, now);
   const active = hold.state === HoldState.Active;
@@ -47,9 +54,28 @@ export function HoldCard({
     <Card as="li" className={dense ? "p-4" : "p-4 sm:p-5"}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex items-center gap-2.5">
-          <span className="tabular font-mono text-sm font-semibold text-ink-soft">
-            #{hold.id.toString()}
-          </span>
+          {linkToHold ? (
+            <Link
+              href={`/holds/${hold.id}`}
+              title={`Open hold #${hold.id} on its own page`}
+              /*
+                No speculative prefetch. The list this card sits in re-renders
+                on a 1s clock tick and an 8s poll, so Next would start an RSC
+                prefetch per visible hold and cancel most of them on the next
+                render — a column of ERR_ABORTED in the network tab, and twenty
+                requests to earn nothing, since `/holds/[id]` is a dynamic route
+                that reads the hold itself on arrival.
+              */
+              prefetch={false}
+              className="tabular font-mono text-sm font-semibold text-ink-soft underline decoration-dotted underline-offset-2 hover:text-brand"
+            >
+              #{hold.id.toString()}
+            </Link>
+          ) : (
+            <span className="tabular font-mono text-sm font-semibold text-ink-soft">
+              #{hold.id.toString()}
+            </span>
+          )}
           <HoldStateBadge hold={hold} now={now} />
         </div>
         <div className="text-right">
