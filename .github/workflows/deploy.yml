@@ -39,7 +39,11 @@ jobs:
       # Installs forge/cast/anvil.
       - uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: stable
+          # Pinned, not `stable`. `stable` resolves through
+          # github.com/foundry-rs/foundry/releases/latest, so CI silently tracked
+          # every Foundry release — a breaking change upstream would have broken
+          # our build with no commit of ours. Bump deliberately.
+          version: v1.10.1
 
       # Installs Node 24 and pnpm (version read from `packageManager` in the
       # root package.json, i.e. pnpm 11), caches the store, and runs
