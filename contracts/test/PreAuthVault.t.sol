@@ -1009,3 +1009,404 @@ contract PreAuthVaultCaptureAndCloseTest is VaultFixture {
         vault.captureAndClose(id, _tusd8(1));
     }
 }
+
+/*//////////////////////////////////////////////////////////////////////////////
+                                     VOID
+//////////////////////////////////////////////////////////////////////////////*/
+
+contract PreAuthVaultVoidTest is VaultFixture {
+    function test_void_returnsTheWholeRemainderAndMakesThePayerWhole() public {
+        uint256 payerBefore = token.balanceOf(payer);
+        uint256 id = _openHold(200);
+        uint64 expiry = vault.getHold(id).expiry;
+
+        vm.prank(merchant);
+        vault.void(id);
+
+        _assertHold(
+            id,
+            payer,
+            merchant,
+            _tusd8_128(200),
+            0,
+            expiry,
+            IPreAuthVault.HoldState.Voided,
+            "after a void"
+        );
+        assertEq(
+            token.balanceOf(payer), payerBefore, "a void with no captures makes the payer whole"
+        );
+        assertEq(token.balanceOf(merchant), 0, "a void pays the merchant nothing");
+        assertEq(vault.remaining(id), 0, "a voided hold has nothing remaining");
+        _assertHeld(0, "after a void");
+    }
+
+    function test_void_emitsHoldVoidedWithTheReturnedAmount() public {
+        uint256 id = _openHold(200);
+        _capture(merchant, id, 50);
+
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.HoldVoided(id, payer, _tusd8_128(150));
+
+        vm.prank(merchant);
+        vault.void(id);
+    }
+
+    function test_void_afterAPartialCapture_returnsOnlyTheRemainder() public {
+        uint256 payerBefore = token.balanceOf(payer);
+        uint256 id = _openHold(200);
+        _capture(merchant, id, 50);
+
+        vm.prank(merchant);
+        vault.void(id);
+
+        assertEq(token.balanceOf(merchant), _tusd8(50), "the merchant keeps what it captured");
+        assertEq(
+            token.balanceOf(payer),
+            payerBefore - _tusd8(50),
+            "the payer is out exactly the captured amount and no more"
+        );
+        _assertHeld(0, "after a void following a partial capture");
+    }
+
+    /// @dev A void after expiry is allowed on purpose: the destination is the
+    ///      payer either way, so there is nothing to protect against.
+    function test_void_afterExpiry_isStillAllowedForTheMerchant() public {
+        uint256 payerBefore = token.balanceOf(payer);
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.warp(uint256(expiry) + 1 days);
+
+        vm.prank(merchant);
+        vault.void(id);
+
+        assertEq(token.balanceOf(payer), payerBefore, "an expired hold can still be voided home");
+        assertEq(
+            uint8(vault.getHold(id).state),
+            uint8(IPreAuthVault.HoldState.Voided),
+            "the hold records a void, not a reclaim"
+        );
+    }
+
+    function test_void_countsOneVoidedHoldAndTheReturnedAmount() public {
+        uint256 id = _openHold(200);
+        _capture(merchant, id, 50);
+
+        vm.prank(merchant);
+        vault.void(id);
+
+        IPreAuthVault.Stats memory s = vault.stats();
+        assertEq(s.holdsVoided, 1, "one void counts exactly one voided hold");
+        assertEq(s.totalReturned, _tusd8_128(150), "totalReturned counts the refunded remainder");
+        assertEq(s.totalCaptured, _tusd8_128(50), "the earlier capture is still counted");
+        assertEq(s.holdsCaptured, 0, "a voided hold is not a captured hold");
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                                 REVERTS
+    //////////////////////////////////////////////////////////////*/
+
+    /// @dev The payer cannot void. A payer who could cancel a live hold could
+    ///      walk out of the hotel mid-stay, which is the thing an authorization
+    ///      exists to prevent. The payer's escape hatch is expiry, not a void.
+    function test_void_byThePayer_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.NotMerchant.selector, id, payer));
+        vm.prank(payer);
+        vault.void(id);
+    }
+
+    function test_void_byAStranger_reverts() public {
+        uint256 id = _openHold(200);
+
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.NotMerchant.selector, id, stranger));
+        vm.prank(stranger);
+        vault.void(id);
+    }
+
+    /// @dev A mandate grants capture authority and nothing else. An agent key
+    ///      that leaked must not be able to cancel its merchant's holds outright.
+    function test_void_byAMandatedAgent_reverts() public {
+        uint256 id = _openHold(200);
+        _grantMandate(100, 200);
+
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.NotMerchant.selector, id, agent));
+        vm.prank(agent);
+        vault.void(id);
+    }
+
+    function test_void_onAnUnopenedHold_reverts() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, 42, IPreAuthVault.HoldState.None
+            )
+        );
+        vm.prank(merchant);
+        vault.void(42);
+    }
+
+    function test_void_twice_reverts() public {
+        uint256 id = _voidedHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Voided
+            )
+        );
+        vm.prank(merchant);
+        vault.void(id);
+    }
+
+    function test_void_onAReclaimedHold_reverts() public {
+        uint256 id = _reclaimedHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Reclaimed
+            )
+        );
+        vm.prank(merchant);
+        vault.void(id);
+    }
+
+    /// @dev Property. `PreAuthVault.void` carries a comment describing a void
+    ///      with nothing left to return as "legitimate: the merchant captured the
+    ///      full amount with `capture` and is tidying up". That state is in fact
+    ///      unreachable: the capture that exhausts a hold sets it to `Captured`,
+    ///      which is terminal, so the tidy-up void reverts. The `refund == 0`
+    ///      branch inside `void` is dead code. Pinned here so the next person to
+    ///      read that comment has a test telling them what really happens.
+    function test_void_afterTheFullAmountWasCaptured_reverts() public {
+        uint256 id = _capturedHold(200);
+
+        assertEq(vault.remaining(id), 0, "a fully captured hold has nothing left to return");
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Captured
+            )
+        );
+        vm.prank(merchant);
+        vault.void(id);
+
+        assertEq(vault.remaining(id), 0, "the failed void changed nothing");
+        _assertHeld(0, "after a rejected tidy-up void");
+    }
+
+    function test_void_onACaptureAndClosedHold_reverts() public {
+        uint256 id = _openHold(200);
+        _captureAndClose(merchant, id, 140);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Captured
+            )
+        );
+        vm.prank(merchant);
+        vault.void(id);
+    }
+}
+
+/*//////////////////////////////////////////////////////////////////////////////
+                                   RECLAIM
+//////////////////////////////////////////////////////////////////////////////*/
+
+contract PreAuthVaultReclaimTest is VaultFixture {
+    function test_reclaim_afterExpiry_returnsTheRemainderToThePayer() public {
+        uint256 payerBefore = token.balanceOf(payer);
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.warp(uint256(expiry) + 1);
+
+        vm.prank(keeper);
+        vault.reclaim(id);
+
+        _assertHold(
+            id,
+            payer,
+            merchant,
+            _tusd8_128(200),
+            0,
+            expiry,
+            IPreAuthVault.HoldState.Reclaimed,
+            "after a reclaim"
+        );
+        assertEq(
+            token.balanceOf(payer), payerBefore, "an expired hold unwinds to the payer in full"
+        );
+        assertEq(vault.remaining(id), 0, "a reclaimed hold has nothing remaining");
+        _assertHeld(0, "after a reclaim");
+    }
+
+    function test_reclaim_emitsHoldReclaimedNamingTheCaller() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.warp(expiry);
+
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.HoldReclaimed(id, payer, keeper, _tusd8_128(200));
+
+        vm.prank(keeper);
+        vault.reclaim(id);
+    }
+
+    /// @dev The property that makes a permissionless release safe: the caller is
+    ///      not a beneficiary. A keeper sweeping expired holds earns nothing but
+    ///      the gas bill, which is exactly why it can be allowed to do it at all.
+    function test_reclaim_byStranger_paysOnlyThePayer() public {
+        uint256 payerBefore = token.balanceOf(payer);
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        _capture(merchant, id, 50);
+        uint256 strangerBefore = token.balanceOf(stranger);
+        uint256 merchantBefore = token.balanceOf(merchant);
+        vm.warp(uint256(expiry) + 1);
+
+        vm.prank(stranger);
+        vault.reclaim(id);
+
+        assertEq(
+            token.balanceOf(stranger),
+            strangerBefore,
+            "a third-party reclaim must not pay the caller"
+        );
+        assertEq(
+            token.balanceOf(merchant),
+            merchantBefore,
+            "a reclaim must not pay the merchant either, only the payer"
+        );
+        assertEq(
+            token.balanceOf(payer),
+            payerBefore - _tusd8(50),
+            "the payer gets back everything the merchant did not capture"
+        );
+        _assertHeld(0, "after a third-party reclaim");
+    }
+
+    /// @dev Boundary: `block.timestamp == expiry` is the first instant a reclaim
+    ///      is allowed, and the same instant a capture stops being allowed. The
+    ///      two windows meet exactly, with no gap and no overlap.
+    function test_reclaim_atExactlyExpiry_succeeds() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.warp(expiry);
+
+        vm.prank(keeper);
+        vault.reclaim(id);
+
+        assertEq(
+            uint8(vault.getHold(id).state),
+            uint8(IPreAuthVault.HoldState.Reclaimed),
+            "a reclaim at exactly expiry is allowed"
+        );
+    }
+
+    function test_reclaim_countsOneReclaimedHoldAndTheReturnedAmount() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.warp(expiry);
+
+        vm.prank(keeper);
+        vault.reclaim(id);
+
+        IPreAuthVault.Stats memory s = vault.stats();
+        assertEq(s.holdsReclaimed, 1, "one reclaim counts exactly one reclaimed hold");
+        assertEq(s.holdsVoided, 0, "a reclaim is not a void");
+        assertEq(s.totalReturned, _tusd8_128(200), "totalReturned counts the reclaimed remainder");
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                                 REVERTS
+    //////////////////////////////////////////////////////////////*/
+
+    function test_reclaim_beforeExpiry_reverts() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.HoldNotYetExpired.selector, id, expiry)
+        );
+        vm.prank(keeper);
+        vault.reclaim(id);
+    }
+
+    /// @dev Boundary: one second before expiry the merchant's window is still
+    ///      open, so no one may unwind the hold.
+    function test_reclaim_oneSecondBeforeExpiry_reverts() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.warp(uint256(expiry) - 1);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.HoldNotYetExpired.selector, id, expiry)
+        );
+        vm.prank(keeper);
+        vault.reclaim(id);
+    }
+
+    /// @dev Not even the payer may jump the queue.
+    function test_reclaim_byThePayerBeforeExpiry_reverts() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.HoldNotYetExpired.selector, id, expiry)
+        );
+        vm.prank(payer);
+        vault.reclaim(id);
+    }
+
+    function test_reclaim_twice_reverts() public {
+        uint256 id = _reclaimedHold(200);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Reclaimed
+            )
+        );
+        vm.prank(keeper);
+        vault.reclaim(id);
+    }
+
+    function test_reclaim_onAnUnopenedHold_reverts() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, 42, IPreAuthVault.HoldState.None
+            )
+        );
+        vm.prank(keeper);
+        vault.reclaim(42);
+    }
+
+    function test_reclaim_onACapturedHold_reverts() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        _capture(merchant, id, 200);
+        vm.warp(uint256(expiry) + 1);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Captured
+            )
+        );
+        vm.prank(keeper);
+        vault.reclaim(id);
+    }
+
+    function test_reclaim_onAVoidedHold_reverts() public {
+        uint64 expiry = _defaultExpiry();
+        uint256 id = _openHold(200, expiry);
+        vm.prank(merchant);
+        vault.void(id);
+        vm.warp(uint256(expiry) + 1);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.HoldNotActive.selector, id, IPreAuthVault.HoldState.Voided
+            )
+        );
+        vm.prank(keeper);
+        vault.reclaim(id);
+    }
+}
