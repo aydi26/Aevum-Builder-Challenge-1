@@ -1,12 +1,12 @@
 "use client";
 
-import {HoldState, isExpired} from "@aevum/sdk";
+import {HoldState, humanizeReadError, isExpired} from "@aevum/sdk";
 import {useMemo, useState, type ReactNode} from "react";
 
 import type {IdentifiedHold} from "@/lib/queries";
 
 import {HoldCard} from "./HoldCard";
-import {Card, EmptyState, Note, Shimmer} from "./ui";
+import {Card, EmptyState, ReadErrorNote, Shimmer} from "./ui";
 
 /**
  * The hold list, with the one filter axis that matters.
@@ -82,9 +82,7 @@ export function HoldList({
   if (error) {
     return (
       <Card className="p-5">
-        <Note tone="bad">
-          Could not read the holds: {error instanceof Error ? error.message : String(error)}
-        </Note>
+        <ReadErrorNote error={humanizeReadError(error)} lead="Could not read the holds" />
       </Card>
     );
   }
@@ -143,6 +141,7 @@ export function HoldList({
               now={now}
               role={role}
               actions={renderActions?.(hold)}
+              linkToHold
             />
           ))}
         </ul>

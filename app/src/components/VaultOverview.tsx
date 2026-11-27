@@ -1,12 +1,12 @@
 "use client";
 
-import {shortenHex} from "@aevum/sdk";
+import {humanizeReadError, shortenHex} from "@aevum/sdk";
 import {useState} from "react";
 
 import {addressLink, blockLink, RPC_URL, VAULT_ADDRESS} from "@/lib/contracts";
 import {useVaultOverview} from "@/lib/queries";
 
-import {Card, Money, Note, Pill, SectionHeading, Shimmer, Stat} from "./ui";
+import {Card, Money, Note, Pill, ReadErrorNote, SectionHeading, Shimmer, Stat} from "./ui";
 
 /**
  * The vault's own accounting, as a header strip.
@@ -46,9 +46,9 @@ export function VaultOverview() {
       </SectionHeading>
 
       {error ? (
-        <Note tone="bad">
-          Could not read the vault: {error instanceof Error ? error.message : String(error)}
-        </Note>
+        <div className="mb-5">
+          <ReadErrorNote error={humanizeReadError(error)} lead="Could not read the vault" />
+        </div>
       ) : null}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,19rem)_1fr] lg:gap-8">

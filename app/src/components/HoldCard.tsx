@@ -1,6 +1,7 @@
 "use client";
 
 import {capturableAmount, formatExpiry, HoldState, isExpired} from "@aevum/sdk";
+import Link from "next/link";
 import type {ReactNode} from "react";
 
 import {addressLink, VAULT_ADDRESS} from "@/lib/contracts";
@@ -14,10 +15,13 @@ import {AddressLink, Card, CaptureBar, Money, Stat} from "./ui";
  * One hold, readable in a glance.
  *
  * The numbers are right-aligned and tabular so a column of them lines up on the
- * decimal point, the capture bar answers "how far through is this" without
- * reading three figures, and the expiry is given twice — absolute UTC, because
- * that is the consensus fact, and relative, because that is what a human
- * actually parses.
+ * decimal point, and the capture bar answers "how far through is this" without
+ * reading three figures.
+ *
+ * A **live** hold's expiry is given twice — absolute UTC, because that is the
+ * consensus fact, and relative, because that is what a human actually parses. A
+ * terminal hold gets the absolute date only; see the comment at the expiry line
+ * for why the relative half is dropped rather than rephrased.
  */
 export function HoldCard({
   hold,
@@ -25,6 +29,7 @@ export function HoldCard({
   role,
   actions,
   dense = false,
+  linkToHold = false,
 }: {
   hold: IdentifiedHold;
   now: bigint;
@@ -32,6 +37,11 @@ export function HoldCard({
   role?: "payer" | "merchant";
   actions?: ReactNode;
   dense?: boolean;
+  /**
+   * Turn `#id` into a link to `/holds/[id]`. Off by default so the per-hold
+   * page itself does not render a link to where the reader already is.
+   */
+  linkToHold?: boolean;
 }) {
   const expired = isExpired(hold, now);
   const active = hold.state === HoldState.Active;
@@ -44,9 +54,28 @@ export function HoldCard({
     <Card as="li" className={dense ? "p-4" : "p-4 sm:p-5"}>
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex items-center gap-2.5">
-          <span className="tabular font-mono text-sm font-semibold text-ink-soft">
-            #{hold.id.toString()}
-          </span>
+          {linkToHold ? (
+            <Link
+              href={`/holds/${hold.id}`}
+              title={`Open hold #${hold.id} on its own page`}
+              /*
+                No speculative prefetch. The list this card sits in re-renders
+                on a 1s clock tick and an 8s poll, so Next would start an RSC
+                prefetch per visible hold and cancel most of them on the next
+                render — a column of ERR_ABORTED in the network tab, and twenty
+                requests to earn nothing, since `/holds/[id]` is a dynamic route
+                that reads the hold itself on arrival.
+              */
+              prefetch={false}
+              className="tabular font-mono text-sm font-semibold text-ink-soft underline decoration-dotted underline-offset-2 hover:text-brand"
+            >
+              #{hold.id.toString()}
+            </Link>
+          ) : (
+            <span className="tabular font-mono text-sm font-semibold text-ink-soft">
+              #{hold.id.toString()}
+            </span>
+          )}
           <HoldStateBadge hold={hold} now={now} />
         </div>
         <div className="text-right">
@@ -99,19 +128,34 @@ export function HoldCard({
       <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-line pt-3">
         <p className="text-xs text-ink-soft">
           {/*
-            A closed hold still carries the expiry it was opened with, and
-            saying "expires in 7 days" about a hold that was voided yesterday
-            reads as a bug. Terminal holds get the past tense.
+            A closed hold still carries the expiry it was opened with, and that
+            expiry is very often still in the future — a hold voided an hour ago
+            can easily have been opened with a week to run. So a terminal hold
+            gets the past-tense verb *and no relative parenthetical at all*:
+            "expiry was 4 December 2026 (in 7 days)" is the same bug the verb
+            was meant to fix, one clause later.
+
+            Dropped rather than re-based on the terminal event, because the
+            `Hold` struct records no closing timestamp — there is no "voided 54
+            minutes ago" to be had from `getHold`, and inventing one from the
+            event log would be a different number from the one beside it. For a
+            closed hold the deadline is a fact about a window that no longer
+            matters, and the absolute date says that completely.
           */}
           <span className="font-medium">
             {!active ? "expiry was" : expired ? "expired" : "expires"}
           </span>{" "}
           <time dateTime={isoFromUnix(hold.expiry)} className="tabular">
             {formatExpiry(hold.expiry)}
-          </time>{" "}
-          <span className={active && expired ? "text-warn" : undefined}>
-            ({formatRelative(hold.expiry, now)})
-          </span>
+          </time>
+          {active ? (
+            <>
+              {" "}
+              <span className={expired ? "text-warn" : undefined}>
+                ({formatRelative(hold.expiry, now)})
+              </span>
+            </>
+          ) : null}
         </p>
         {VAULT_ADDRESS ? (
           <a

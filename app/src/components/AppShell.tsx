@@ -8,6 +8,7 @@ import type {ReactNode} from "react";
 import {useAccount, useChainId, useSwitchChain} from "wagmi";
 
 import {addressLink, tokenLink, VAULT_ADDRESS, VAULT_OVERRIDE_INVALID} from "@/lib/contracts";
+import {WALLETCONNECT_ENABLED} from "@/lib/wagmi";
 
 import {Note, Pill} from "./ui";
 
@@ -106,8 +107,29 @@ export function AppShell({children}: {children: ReactNode}) {
           is paid in tQDAY, which is a different balance from tUSD8 — an account can hold plenty of
           tUSD8 and still be unable to send a transaction.
         </p>
+        <WalletConnectNote />
       </footer>
     </div>
+  );
+}
+
+/**
+ * Says why there is no QR code, instead of leaving a reviewer to guess.
+ *
+ * Registering WalletConnect without a project id put two failed requests in the
+ * console on every page load, so the connector is simply not registered — see
+ * `lib/wagmi.ts`. The trade-off is only worth making if it is stated.
+ */
+function WalletConnectNote() {
+  if (WALLETCONNECT_ENABLED) return null;
+  return (
+    <p className="mt-3 max-w-prose">
+      Connecting uses whatever wallet this browser has installed. The WalletConnect QR option is
+      switched off because it needs a project id from cloud.reown.com — set{" "}
+      <span className="font-mono">NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID</span> to turn it on. It is
+      left out rather than stubbed so the relay is never called with a placeholder id, which is a
+      console error on every page load and nothing else.
+    </p>
   );
 }
 
@@ -195,6 +217,9 @@ export function ConnectHint({children}: {children: ReactNode}) {
           <span className="mt-1 block">
             Everything on <Link className="underline decoration-dotted" href="/holds">/holds</Link>{" "}
             works without a wallet — connect only when you want to sign something.
+            {WALLETCONNECT_ENABLED
+              ? null
+              : " Use a browser wallet: the WalletConnect QR option needs a project id and is switched off here."}
           </span>
         </Note>
       </div>
