@@ -4,89 +4,89 @@
     "scenario": "Agent captures inside its caps",
     "outcome": "CAPTURED",
     "errorName": null,
-    "hash": "0x5435965323023ed3dd62b8beb6900ad548e2650fc022cbeb20d9e783d16ef6ed",
+    "hash": "0x35e4cdb9bb7b1d1cd77e9e3c1a6507bf97dc98574cdc602821d47e8ad6b6980c",
     "gasUsed": "89005",
-    "blockNumber": "4265644",
-    "explorer": "https://explorer-test.qday.info/tx/0x5435965323023ed3dd62b8beb6900ad548e2650fc022cbeb20d9e783d16ef6ed"
+    "blockNumber": "4272214",
+    "explorer": "https://explorer-test.qday.info/tx/0x35e4cdb9bb7b1d1cd77e9e3c1a6507bf97dc98574cdc602821d47e8ad6b6980c"
   },
   {
     "n": 2,
     "scenario": "Over the per-capture cap",
     "outcome": "REVERTED",
     "errorName": "ExceedsPerCaptureCap",
-    "hash": "0x51493e2b1edfeb3768c9db8f1eadebaf35ce7ad17427955cfcb4286f45979333",
+    "hash": "0x986ad6d8588cee873bb8e59abc3d575be411a57612581794c8acb06e6455208a",
     "gasUsed": "36814",
-    "blockNumber": "4265646",
-    "explorer": "https://explorer-test.qday.info/tx/0x51493e2b1edfeb3768c9db8f1eadebaf35ce7ad17427955cfcb4286f45979333"
+    "blockNumber": "4272221",
+    "explorer": "https://explorer-test.qday.info/tx/0x986ad6d8588cee873bb8e59abc3d575be411a57612581794c8acb06e6455208a"
   },
   {
     "n": 3,
     "scenario": "Over the cumulative cap",
     "outcome": "REVERTED",
     "errorName": "ExceedsTotalCap",
-    "hash": "0xd605bf7864b0a5b5f1b9b511dc4649dece35e164269dcefbde3bcbb1c53d35f8",
+    "hash": "0xd40cbf01a06fae5b494842ec8bb50ce4b9ce5a8255a01af6a73bb53e85cfddf3",
     "gasUsed": "37281",
-    "blockNumber": "4265649",
-    "explorer": "https://explorer-test.qday.info/tx/0xd605bf7864b0a5b5f1b9b511dc4649dece35e164269dcefbde3bcbb1c53d35f8"
+    "blockNumber": "4272225",
+    "explorer": "https://explorer-test.qday.info/tx/0xd40cbf01a06fae5b494842ec8bb50ce4b9ce5a8255a01af6a73bb53e85cfddf3"
   },
   {
     "n": 4,
     "scenario": "The payer captures their own hold",
     "outcome": "REVERTED",
     "errorName": "NotAuthorizedToCapture",
-    "hash": "0x6f4443f47c5f887efeb9e4f0e0847a3eef4e1937b500dcb78ef13fb88fc58a1c",
+    "hash": "0x6a2c9f9e76cddfd519a52484fe92101891cce1b88479708492f83957d85c7a6c",
     "gasUsed": "34225",
-    "blockNumber": "4265653",
-    "explorer": "https://explorer-test.qday.info/tx/0x6f4443f47c5f887efeb9e4f0e0847a3eef4e1937b500dcb78ef13fb88fc58a1c"
+    "blockNumber": "4272229",
+    "explorer": "https://explorer-test.qday.info/tx/0x6a2c9f9e76cddfd519a52484fe92101891cce1b88479708492f83957d85c7a6c"
   },
   {
     "n": 5,
     "scenario": "Agent tries to void the hold",
     "outcome": "REVERTED",
     "errorName": "NotMerchant",
-    "hash": "0xf0c228a68ec04f1dd4043fb606c66c46f89114c262d561160762f004a8ee0784",
+    "hash": "0xf81aa69ad27a2d85be633e61cf991c685d740f449bf71d56884218732b427824",
     "gasUsed": "31172",
-    "blockNumber": "4265657",
-    "explorer": "https://explorer-test.qday.info/tx/0xf0c228a68ec04f1dd4043fb606c66c46f89114c262d561160762f004a8ee0784"
+    "blockNumber": "4272233",
+    "explorer": "https://explorer-test.qday.info/tx/0xf81aa69ad27a2d85be633e61cf991c685d740f449bf71d56884218732b427824"
   },
   {
     "n": 6,
     "scenario": "Agent tries captureAndClose",
     "outcome": "REVERTED",
     "errorName": "AgentMayNotClose",
-    "hash": "0xebdf8a67459c9a24dd69fe21e7a521378dd6f8662dda35b3d2f3eba689b2971c",
+    "hash": "0xc91da29cd2c1957771eee958735452bb6ba6043f35c188c633035384b65a6518",
     "gasUsed": "31802",
-    "blockNumber": "4265661",
-    "explorer": "https://explorer-test.qday.info/tx/0xebdf8a67459c9a24dd69fe21e7a521378dd6f8662dda35b3d2f3eba689b2971c"
+    "blockNumber": "4272237",
+    "explorer": "https://explorer-test.qday.info/tx/0xc91da29cd2c1957771eee958735452bb6ba6043f35c188c633035384b65a6518"
   },
   {
     "n": 7,
     "scenario": "After the mandate expires",
     "outcome": "REVERTED",
     "errorName": "MandateHasExpired",
-    "hash": "0x1bf57655e9c07a6042285209ba31d9322962f813abfaee45912d1f3edd908a11",
+    "hash": "0x7da6378871625a499b02b99507246bec6b539ef95abfe59c010c4b96d749632d",
     "gasUsed": "34702",
-    "blockNumber": "4265713",
-    "explorer": "https://explorer-test.qday.info/tx/0x1bf57655e9c07a6042285209ba31d9322962f813abfaee45912d1f3edd908a11"
+    "blockNumber": "4272287",
+    "explorer": "https://explorer-test.qday.info/tx/0x7da6378871625a499b02b99507246bec6b539ef95abfe59c010c4b96d749632d"
   },
   {
     "n": 8,
     "scenario": "After revocation",
     "outcome": "REVERTED",
     "errorName": "MandateIsRevoked",
-    "hash": "0x676671ad6ac9a9a6b6d3dd3ae0d759cfed4a871a9620ec186b7cc389d22f09bb",
+    "hash": "0x77e8e35f8ab67f9f4f4515eff924a88775e9aa96612d8677109126482f9cd890",
     "gasUsed": "34377",
-    "blockNumber": "4265721",
-    "explorer": "https://explorer-test.qday.info/tx/0x676671ad6ac9a9a6b6d3dd3ae0d759cfed4a871a9620ec186b7cc389d22f09bb"
+    "blockNumber": "4272296",
+    "explorer": "https://explorer-test.qday.info/tx/0x77e8e35f8ab67f9f4f4515eff924a88775e9aa96612d8677109126482f9cd890"
   },
   {
     "n": 9,
     "scenario": "Fresh mandate, capture works again",
     "outcome": "CAPTURED",
     "errorName": null,
-    "hash": "0x819680a7852bb0ecf8b23513fe1b2a0f0bf04a1a6cc9328f6aa744ee7335937d",
+    "hash": "0x1aec03f22cd2767820ea29d3d037b88d607b6f7563099949a6d6bc610f76d50d",
     "gasUsed": "89005",
-    "blockNumber": "4265728",
-    "explorer": "https://explorer-test.qday.info/tx/0x819680a7852bb0ecf8b23513fe1b2a0f0bf04a1a6cc9328f6aa744ee7335937d"
+    "blockNumber": "4272303",
+    "explorer": "https://explorer-test.qday.info/tx/0x1aec03f22cd2767820ea29d3d037b88d607b6f7563099949a6d6bc610f76d50d"
   }
 ]
