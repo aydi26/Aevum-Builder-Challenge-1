@@ -1,5 +1,13 @@
 import type {NextConfig} from "next";
 
+import {assertEnv} from "./src/lib/env";
+
+// Runs before anything is compiled, so a misconfigured deploy fails `next
+// build` with exit code 1 instead of shipping a green build that points at the
+// wrong chain. See the long comment in src/lib/env.ts for the policy on which
+// variables may be absent.
+assertEnv();
+
 /**
  * RainbowKit imports the `wagmi/connectors` barrel, which pulls in the Base
  * Account connector -> `@base-org/account` -> `@coinbase/cdp-sdk`, whose x402
@@ -31,6 +39,21 @@ const nextConfig: NextConfig = {
   // @aevum/sdk is a workspace package shipped as compiled ESM; Next needs to be
   // told to process it so the monorepo link works in dev and in a build.
   transpilePackages: ["@aevum/sdk"],
+
+  /**
+   * Build provenance, baked in at compile time and served by /api/health.
+   *
+   * These are read here rather than at runtime because we deploy with
+   * `vercel deploy --prebuilt`: Vercel's *git* System Environment Variables
+   * (VERCEL_GIT_COMMIT_SHA and friends) are not populated during a `vercel
+   * build` that runs on GitHub Actions, so reading them inside the function
+   * would always yield "unknown". The deploy workflow passes the sha in
+   * explicitly and this block freezes it into the bundle.
+   */
+  env: {
+    APP_COMMIT_SHA: process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GITHUB_SHA ?? "unknown",
+    APP_BUILT_AT: new Date().toISOString(),
+  },
 
   webpack(config) {
     config.resolve.alias = {
