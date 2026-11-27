@@ -63,6 +63,19 @@ updates:
         patterns: ["*"]
         update-types: [minor, patch]
 
+  # --- pip: the pinned Slither in .github/requirements-slither.txt. A static
+  #     analyser is only worth running if it knows about current detectors. ---
+  - package-ecosystem: pip
+    directory: "/.github"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "ci(deps)"
+
   # --- GitHub Actions: third-party actions are pinned to major tags, so this
   #     is how we learn about a new major (and about deprecations). ---
   - package-ecosystem: github-actions
