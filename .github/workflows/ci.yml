@@ -40,7 +40,7 @@ jobs:
       contents: read
     steps:
       # actions/checkout — clones the repo at the triggering ref.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: LICENSE exists and is MIT
         run: |
@@ -111,7 +111,7 @@ jobs:
     steps:
       # actions/checkout — lib/forge-std is a git submodule, so a plain
       # checkout leaves forge-std/src missing and nothing compiles.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -220,7 +220,7 @@ jobs:
       contents: read
     steps:
       # actions/checkout — submodules again for forge-std.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       # pnpm/action-setup — installs pnpm.
@@ -296,7 +296,7 @@ jobs:
       contents: read
     steps:
       # actions/checkout — no submodules needed, this job never runs forge.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # pnpm/action-setup — installs pnpm.
       - uses: pnpm/action-setup@v4
         with:
@@ -334,7 +334,7 @@ jobs:
       NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: "00000000000000000000000000000000"
     steps:
       # actions/checkout — no submodules needed, this job never runs forge.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # pnpm/action-setup — installs pnpm.
       - uses: pnpm/action-setup@v4
         with:
