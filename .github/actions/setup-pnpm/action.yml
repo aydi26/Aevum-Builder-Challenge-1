@@ -1,0 +1,66 @@
+name: Set up Node and pnpm
+description: >
+  Installs Node 20 plus the pnpm pinned in package.json#packageManager, caches
+  the pnpm content-addressable store, and installs the workspace. Five jobs
+  need exactly this, so it lives in one place.
+
+inputs:
+  install:
+    description: Run `pnpm install --frozen-lockfile` after setup.
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    # actions/setup-node — Node 20, the floor declared in package.json#engines.
+    # No `cache: pnpm` here: that resolves the store path by shelling out to
+    # pnpm, which does not exist on PATH yet. The store is cached below.
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 20
+
+    # corepack ships with Node and provisions the exact pnpm named in
+    # package.json#packageManager.
+    #
+    # This replaces pnpm/action-setup, which cannot install the pinned version
+    # at all — it routes through pnpm's own self-installer, and that refuses:
+    #
+    #   [ERR_PNPM_BROKEN_PNPM_RELEASE] pnpm v11.12.0 is a broken release and
+    #   cannot be installed. Its "@pnpm/exe" build shipped without a binary
+    #   and does not run.
+    #
+    # The clean fix is to move packageManager off 11.12.0 — 11.29.0 is the
+    # current 11.x — after which pnpm/action-setup works again and this file
+    # can go away. Until then corepack is the mechanism that works, because it
+    # fetches the `pnpm` npm package rather than the broken `@pnpm/exe` build.
+    - name: Activate pnpm via corepack
+      shell: bash
+      env:
+        COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      run: |
+        set -euo pipefail
+        corepack enable pnpm
+        echo "pnpm $(pnpm --version)"
+
+    - name: Locate the pnpm store
+      id: store
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "path=$(pnpm store path | tail -n 1)" >> "$GITHUB_OUTPUT"
+
+    # actions/cache — pnpm's content-addressable store, keyed on the lockfile.
+    - uses: actions/cache@v6
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: |
+          pnpm-store-${{ runner.os }}-
+
+    # OpenZeppelin is resolved from node_modules through the foundry.toml
+    # remapping, so this has to happen before any forge command.
+    - name: Install workspace dependencies
+      if: inputs.install == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile
