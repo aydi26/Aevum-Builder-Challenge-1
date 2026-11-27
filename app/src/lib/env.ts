@@ -28,10 +28,10 @@
  * ------------------------
  * `next.config.ts` loads this before anything else is resolved. Keeping the
  * dependency graph empty means this guard can never itself be the reason a
- * build fails. The expected values duplicated below are the hard facts from
- * `CLAUDE.md`; `@aevum/sdk` (`AEVUM_CHAIN_ID`, `TUSD8`) remains the single
- * source of truth for *application* code — these literals exist only to assert
- * that the deploy agrees with it.
+ * build fails. The expected values duplicated below are the chain facts
+ * recorded in `docs/AEVUM.md`; `@aevum/sdk` (`AEVUM_CHAIN_ID`, `TUSD8`)
+ * remains the single source of truth for *application* code — these literals
+ * exist only to assert that the deploy agrees with it.
  */
 
 /** Aevum testnet. Verified live; see `pnpm check:network`. */
