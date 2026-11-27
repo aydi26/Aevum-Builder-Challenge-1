@@ -210,3 +210,67 @@ blocks is about 18 minutes of history per request.
 - `scripts/check-network.ts` — `pnpm check:network [address]`. Asserts the chain facts.
 - `docs/SPEC-PREAUTH.md` state machine and invariants · `docs/AEVUM.md` verified chain
   reference · `docs/FRICTION-LOG.md` what broke and why · `docs/ARCHITECTURE.md` diagrams.
+- `mcp/` — a Model Context Protocol server exposing all of the above to an MCP client.
+  See "MCP server" below.
+
+## MCP server
+
+`mcp/` is a stdio MCP server (`@aevum/mcp`, MIT, `@modelcontextprotocol/sdk`) that puts
+every view above in front of an MCP client. **Read-only and unsigned by default.** The
+repository's root `.mcp.json` wires it up with no key, so `pnpm build:mcp` and a client
+restart is the whole setup. Full documentation in `mcp/README.md`.
+
+It resolves the vault at runtime in the order this file recommends: `HOLD8_VAULT`, then
+`contracts/deployments/44005.json`, then the deployment `@aevum/sdk` records —
+`hold8_health` reports which source won. `HOLD8_RPC_URL` and `HOLD8_EXPLORER_URL` override
+the endpoints.
+
+**Reads** (`eth_call` only; no key, no gas, all marked `readOnlyHint`):
+`hold8_health` (live chain id, head block, vault code, token symbol and decimals,
+`maxHoldDuration`, `nextHoldId`, solvency, and the server's own signing status — start
+here), `hold8_hold` (one hold by id), `hold8_holds` (filter by payer and/or merchant;
+walks ids and filters client-side, because the vault keeps no index by address),
+`hold8_mandate` (caps, spent, expiry, revoked, live headroom), `hold8_stats`,
+`hold8_solvency`, and `hold8_quote_capture`.
+
+`hold8_quote_capture(id, amount, caller?)` simulates `capture` with `eth_call` and returns
+either the effects it would have or the **decoded custom-error name plus one
+plain-language sentence** from `describeHold8Revert`, so an agent learns why an action is
+refused without spending gas. `caller` defaults to the hold's own merchant. The response
+carries the SDK's client-side `canCapture` preview next to the chain's answer so the two
+can be compared; the contract is the authority. The check order is the one documented
+above — authority before the remaining amount.
+
+**Builders** (also `readOnlyHint`: they encode, they do not send): `hold8_build_authorize`,
+`hold8_build_capture`, `hold8_build_void`, `hold8_build_grant_mandate`,
+`hold8_build_revoke_mandate`. Each returns an unsigned EIP-1559 transaction —
+`{to, data, value, chainId, gas}` — for the caller's own wallet, with gas from
+`eth_estimateGas` as the `from` that will sign (sender-dependent, because of the vault's
+authority and allowance checks) plus a 20% buffer; pass `gas` explicitly to skip
+estimation. `hold8_build_authorize` also reports the payer's measured tUSD8 balance and
+allowance, which is where the missing-approve failure actually shows up. Calldata comes
+from `@aevum/sdk`'s encoders and a test pins the bytes to them. `captureAndClose` is not
+exposed as a builder.
+
+**Senders** (the only two not marked `readOnlyHint`): `hold8_submit(signedRawTx)` broadcasts
+bytes you signed yourself and returns `{hash, explorer}`; `hold8_sign_and_submit(data, to?,
+gas?)` signs with the server's own key and refuses unless `HOLD8_PRIVATE_KEY` is set.
+
+**Amounts are integer strings in base units**, validated by `/^(?:0|[1-9][0-9]*)$/` in each
+tool's JSON Schema: `"1000000"` is 1 tUSD8. A float, an exponent, a leading zero or a bare
+JSON number is rejected with a message that states the rule and gives the example. Hold ids
+and unix timestamps accept `1` or `"1"`. Every amount in every response is reported both as
+base units and as a human label, so a 10^12 mistake is visible.
+
+**Signing is opt-in and hard-gated.** With no `HOLD8_PRIVATE_KEY` the server reports
+`off (default): build tools return unsigned transactions`. With one, the key is read once
+and deleted from `process.env` so no child process inherits it, held only in a closure that
+no tool handler can reach, scrubbed out of every response and every error message, and the
+live chain id is asserted to be 44005 before the first signature — a mismatch hard-disables
+signing for the rest of the process. The signer also refuses any transaction not addressed
+to the configured vault and any transaction carrying native value. The mode is echoed in
+`hold8_health` and `hold8_stats` so an agent can read its own authority.
+
+**No handler throws.** Every failure returns `{isError: true}` with one plain-language
+sentence through `humanizeTxError`, so a client can tell failure from success without
+parsing prose. Diagnostics go to stderr only — stdout is the JSON-RPC channel.
