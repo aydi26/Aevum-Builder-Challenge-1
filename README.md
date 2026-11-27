@@ -2,13 +2,14 @@
 
 **An escrowed payment hold for tUSD8 on the Aevum testnet: authorize a hold under a mandatory expiry, capture part or all of it, and every un-captured unit returns to the payer on void, close or expiry.**
 
-[llms.txt](./llms.txt) (machine-readable contract reference) · [**vault on the explorer**](https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369) (source-verified) · app — _not yet deployed_ · `/api/health` — _not yet deployed_
+[llms.txt](./llms.txt) (machine-readable contract reference) · [**vault on the explorer**](https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369) (source-verified) · [MCP server](./mcp/README.md) · [guardrail run](./proof/mandate/table.txt) · app — _runs locally, not hosted_
 
 Built for [Aevum Builder Challenge #1](https://qday.io/builder-challenge). Testnet only; tUSD8 is a test token with no value. MIT licensed.
 
 ## At a glance
 
 - **240 tests pass, and 9 of them are readable prose.** `forge test -vv` prints the money as money — `hotel captured 140.00, alice got 60.00 back, her balance is 860.00` — and one test prints an aligned ALLOWED/BLOCKED table of every mandate boundary. Quoted verbatim under [Try it](#1-the-contract-in-scenario-tests). Coverage is **100% of lines, statements, branches and functions** on the vault.
+- **Nine mandate boundaries enforced on the live chain, seven of them as real reverted transactions** with the named error each advertised and a hash you can open. A row that reverts with the *wrong* error fails the run, so "blocked" means blocked for the advertised reason rather than blocked by something. Run it with `pnpm demo:mandate`; the committed output is in [`proof/mandate/`](./proof/mandate/).
 - **14 stateful invariants, proven by deliberately breaking the contract.** Seven bugs were injected one at a time — a skipped `totalHeld` decrement, a dropped cap check, a `reclaim` paying the caller instead of the payer — and each was caught, with the failing assertion recorded. A suite that has never failed is not evidence; this one has, on demand.
 - **22 named reverts across 20 external functions, all published.** Every rejection has its own error with its own arguments, so a UI can say *which* rule stopped a capture rather than that something did. The full matrix is in [`llms.txt`](./llms.txt) and [`docs/SPEC-PREAUTH.md`](./docs/SPEC-PREAUTH.md).
 - **Zero admin functions over funds.** No owner, no pause, no upgrade path, no sweep, in 8,974 bytes of runtime code (`forge build --sizes`). Money can only ever reach a hold's recorded `payer` or `merchant`. Not even the deployer is a third destination.
@@ -105,9 +106,107 @@ No keys, no gas — the worker reads holds and prints the captures it *would* ma
 pnpm agent:dry-run
 ```
 
-**Status: not yet implemented.** The deterministic worker is specified in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md#agent-capture-under-a-scoped-mandate) and its environment contract is already in [`.env.example`](./.env.example) (`AGENT_PRIVATE_KEY`, `AGENT_POLL_INTERVAL_MS`). Until it lands, the boundaries it will run inside are the executable table above.
+Real output, with no keys and no `.env` — it resolves the vault through `@aevum/sdk` and cross-checks every row against the chain with `eth_call`:
 
-### 3. A full authorize / capture / void on Aevum
+```
+4 captures, 0.18 tUSD8 in total:
+┌──────┬─────────┬──────────────────┬──────────────────────────┐
+│ hold │ capture │ bound by         │ contract says (eth_call) │
+├──────┼─────────┼──────────────────┼──────────────────────────┤
+│   #1 │    0.05 │ perCaptureCap    │ ALLOWED                  │
+│   #2 │    0.05 │ perCaptureCap    │ ALLOWED                  │
+│   #6 │    0.05 │ perCaptureCap    │ ALLOWED                  │
+│   #7 │    0.03 │ lifetimeHeadroom │ ALLOWED                  │
+└──────┴─────────┴──────────────────┴──────────────────────────┘
+  #7 is permitted because 0.03 tUSD8 ≤ 0.05 tUSD8 per-capture cap,
+     ≤ 0.03 tUSD8 lifetime headroom, ≤ 0.18 tUSD8 remaining,
+     mandate live until 4 December 2026 at 16:14 UTC.
+
+Nothing was signed. Re-run with --execute to act on this plan.
+```
+
+The `bound by` column is the point: hold #7 is capped at 0.03 by the **cumulative** ceiling rather than the per-capture one, so you can see which rule is actually binding on each row rather than being told the plan is within policy.
+
+The worker is **deterministic TypeScript with no model in the loop** — a deliberate choice, not a limitation. Its decisions are reproducible, auditable, and have no prompt to inject. `--sweep-only` runs it as a pure keeper that reclaims expired holds and needs **no mandate and no capture key at all**, which is the honest shape of `reclaim` being permissionless.
+
+To see the boundaries enforced rather than described, run `pnpm demo:mandate` — covered next.
+
+### 3. The mandate boundaries, enforced on chain
+
+The showpiece. Nine scenarios run against the live vault; **seven of them are real reverted transactions** with the named error each one advertised, and a hash you can open.
+
+```bash
+pnpm demo:mandate            # broadcasts; needs the three funded keys
+pnpm demo:mandate --dry-run  # simulates only, no gas, safe in CI
+```
+
+```
+9 scenarios · 2 CAPTURED · 7 REVERTED · 0 LEAKED · 0 BROKEN · 0 MISLABELED
+
+┌──────────┬────────┬───────┬────────┐
+│ account  │ before │ after │ change │
+├──────────┼────────┼───────┼────────┤
+│ vault    │   2.17 │  2.12 │  −0.05 │
+│ merchant │   1.17 │  1.22 │  +0.05 │
+│ payer    │   1.66 │  1.66 │  ±0.00 │
+│ agent    │   0.00 │  0.00 │  ±0.00 │
+└──────────┴────────┴───────┴────────┘
+
+agent's own balance  unchanged at 0.00 tUSD8 — a mandate moves money to the
+                     merchant, never to the agent
+books                close: the vault is down exactly 0.05 and the merchant up
+                     exactly 0.05
+
+PASS — every allowed row captured, every blocked row reverted with exactly the
+advertised error.
+```
+
+The run covers: a capture inside the caps, over the per-capture cap, over the
+cumulative cap, the payer trying to capture their own hold, the agent trying to
+`void`, the agent trying `captureAndClose`, after the mandate expires, after
+revocation, and then a **fresh mandate working again** — because a kill switch
+that cannot be reset is a brick, not a control.
+
+Three things make this evidence rather than a demo:
+
+- **`MISLABELED` is a failure outcome.** A row that reverts with a *different*
+  error than advertised fails the whole run. Without that, "blocked" only means
+  something refused the call — it could have been the remaining amount rather
+  than the cap. It also forces the fixtures to be honest: the over-cap row
+  attempts 0.10 tUSD8 against a 1.07 tUSD8 remainder, ten times clear, so it
+  cannot revert `CaptureExceedsRemaining` by accident.
+- **The expiry row waits out real chain time.** You cannot `vm.warp` a live
+  chain, so it grants a 45-second mandate and counts down.
+- **The pure advisory mirror in `agent/src/mandate.ts` agreed with the contract
+  on all nine rows**, reported as a result rather than assumed — so the
+  client-side preview and the chain tell a user the same story.
+
+The exact stdout and a structured JSON result are committed at
+[`proof/mandate/`](./proof/mandate/), because an artifact in the repository
+outlives a demo URL.
+
+### 4. The vault as agent tools, over MCP
+
+```bash
+pnpm build:mcp   # then point any MCP client at .mcp.json
+```
+
+`.mcp.json` ships with **no private key**, so opening this repository in an MCP
+client gives you working read-only tools against the live vault immediately.
+Twelve of the fourteen tools are read-only; the write path returns **unsigned**
+transactions for your own wallet to sign.
+
+The tool worth trying is `hold8_quote_capture`: it simulates a capture over
+`eth_call` and returns the decoded custom error as a sentence, so an agent
+learns *why* an action would be refused **before spending gas** — the same
+guarantee the UI gives a human.
+
+Autonomous signing is opt-in, and when enabled the secret is deleted from the
+environment so nothing spawned inherits it, held only in a closure, scrubbed
+from every output, and the chain id is asserted against the live node before the
+first signature.
+
+### 5. A full authorize / capture / void on Aevum
 
 Needs a funded testnet key. Gas is **tQDAY**; the money is **tUSD8**; they are different balances and you need both.
 
@@ -129,7 +228,7 @@ Note the amounts: `200000000` is 200.00 tUSD8, because **tUSD8 has 6 decimals**.
 
 `$VAULT` is `0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369` — see [Testnet deployment](#testnet-deployment), which also lists seven holds already on chain that you can read with no key at all. Faucets, and the gating that surprised us, are documented in [`docs/AEVUM.md`](./docs/AEVUM.md#faucets); budget for the ceiling being roughly 5 tUSD8 per claim, which is why the seeded amounts are in cents rather than hundreds.
 
-### 4. The app
+### 6. The app
 
 ```bash
 pnpm dev          # builds @aevum/sdk first, then serves http://localhost:3000
@@ -175,7 +274,8 @@ The practical claim is bounded and testable: **a leaked agent key cannot steal.*
 |---|---|
 | The contract and its 22 named reverts — `forge build` and `forge test -vv` reproduce everything quoted above | The **test suite** escrows `MockTUSD8`, a local 6-decimal mock. The **deployed vault** escrows the real tUSD8 |
 | **The deployment**: vault live and source-verified, seven holds seeded through every state, 17 transactions you can open — all listed in [`docs/DEMO-SCRIPT.md`](./docs/DEMO-SCRIPT.md) and each verified with `cast receipt` before being written down | The app is **not hosted**. The merchant console and payer view run locally; `docs/DEPLOY-VERCEL.md` is the checklist to create a public URL |
-| **The permissionless reclaim**, performed by an address with no relationship to the hold, which received nothing and paid the gas | The deterministic capture agent is specified and in progress; its boundaries are already executable as the table above |
+| **The permissionless reclaim**, performed by an address with no relationship to the hold, which received nothing and paid the gas | The agent's mandate is granted by us to our own worker. No third party has delegated anything to it, and none is implied |
+| **The guardrail table**: nine scenarios run against the live vault, seven of them reverted transactions with the named error each advertised, all nine hashes re-checked with `cast receipt` before being written down | The worker runs on demand, not as a hosted service. There is no uptime to report |
 | Chain facts asserted live against the node: chain `44005`, `decimals() == 6`, supply 3,227,400.00 tUSD8, gas price 1 gwei, base fee 7 wei, ~1 s blocks | Amounts are in **cents**, not hundreds, because the faucet gives about 5 tUSD8 per 24 h. The primitive does not care; a screenshot would look better with bigger numbers and we are not going to fake them |
 | `eth_getLogs` behaviour, `eth_subscribe` rejection, PUSH0 acceptance and `TLOAD` rejection — each probed over JSON-RPC, outputs in [`docs/FRICTION-LOG.md`](./docs/FRICTION-LOG.md) | No audit, no mainnet, no economic security of any kind |
 | `@aevum/sdk` — chain definition, 6-decimal helpers, resilient receipts, `humanizeTxError`, and an ABI checked against the compiled artifact so it cannot drift | The seeded holds were created by us, not by third-party users. There is no external usage to report and we are not implying any |
@@ -247,9 +347,13 @@ Measurements and the reasoning behind each row are in [`docs/AEVUM.md`](./docs/A
 |---|---|
 | `contracts/src/PreAuthVault.sol` | The vault. 8,974 bytes of runtime code, no owner. |
 | `contracts/src/interfaces/IPreAuthVault.sol` | The interface alone — 18 functions, 8 events, 22 errors — so another implementation can target it without importing the vault. The compiled ABI reports 20 functions; the extra two are getters for the public `asset` and `MAX_HOLD_DURATION` members. |
-| `contracts/test/` | Scenario tests written to be read, plus mocks (`MockTUSD8`, `MockFeeToken`). |
-| `packages/aevum-sdk/` | **Reusable MIT SDK for Aevum**: chain definition, tUSD8 helpers, `waitForReceiptResilient`, `humanizeTxError`, explorer links. Standalone — depends only on viem. |
-| `app/` | Next.js 15 + wagmi/RainbowKit. Merchant console and payer view. |
+| `contracts/test/` | Scenario tests written to be read, the exhaustive revert matrix, the fuzz suite and the stateful invariants, plus mocks (`MockTUSD8`, `MockFeeToken`, a fee-on-transfer token and a reentrant one). |
+| `contracts/script/` | `Deploy` with four preflight assertions that run before broadcasting, `SeedDemo`, and `SweepExpired` — which doubles as the proof that `reclaim` is permissionless when run from an unrelated address. |
+| `packages/aevum-sdk/` | **Reusable MIT SDK for Aevum**: chain definition, tUSD8 helpers, `waitForReceiptResilient`, `humanizeTxError`, bounded log reading, the vault ABI checked against the compiled artifact. Standalone — depends only on viem. |
+| `agent/` | The deterministic capture worker. Pure rule evaluation in `mandate.ts`, the only wallet-touching code in `vault.ts`, and a keeper mode that needs no mandate at all. Dry run is the default. |
+| `mcp/` | The vault as agent tools over MCP. Read-only by default; the write path returns unsigned transactions. |
+| `proof/mandate/` | The guardrail run's exact stdout and a structured result. Committed, because an artifact outlives a demo URL. |
+| `app/` | Next.js 15 + wagmi/RainbowKit. Merchant console, payer view, and a read-only view that needs no wallet. |
 | `scripts/check-network.ts` | The preflight. Asserts the chain facts this project is built on and exits non-zero if any changed. |
 | `llms.txt` | Machine-readable contract reference, including the per-method revert matrix. |
 | `docs/` | Spec, architecture, verified Aevum reference, friction log, demo script, submission mapping, deployments. |
