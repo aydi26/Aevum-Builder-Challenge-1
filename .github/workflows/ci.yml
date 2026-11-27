@@ -124,7 +124,11 @@ jobs:
       # foundry-rs/foundry-toolchain — installs forge/cast/anvil.
       - uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: stable
+          # Pinned, not `stable`. `stable` resolves through
+          # github.com/foundry-rs/foundry/releases/latest, so CI silently tracked
+          # every Foundry release — a breaking change upstream would have broken
+          # our build with no commit of ours. Bump deliberately.
+          version: v1.10.1
 
       # actions/cache — reuses solc artifacts across runs. Keyed on every
       # Solidity source plus foundry.toml, because a compiler-settings change
@@ -222,7 +226,11 @@ jobs:
       # foundry-rs/foundry-toolchain — installs forge.
       - uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: stable
+          # Pinned, not `stable`. `stable` resolves through
+          # github.com/foundry-rs/foundry/releases/latest, so CI silently tracked
+          # every Foundry release — a breaking change upstream would have broken
+          # our build with no commit of ours. Bump deliberately.
+          version: v1.10.1
 
       # actions/cache — separate key namespace from the `contracts` job:
       # coverage builds with the optimizer off, so the two artifact sets are

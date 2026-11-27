@@ -55,6 +55,37 @@ export type FriendlyError = {
 export type FriendlyRevert = Omit<FriendlyError, "raw">;
 
 /**
+ * "The node is unreachable" — in every wording a runtime might phrase it.
+ *
+ * Every engine words a failed `fetch` differently, and the original pattern
+ * only matched Node's. The consequence was that the single most common failure
+ * in a browser dapp — an RPC that will not answer — was classified as `unknown`
+ * in **every browser**, so the user got "something went wrong" instead of
+ * "couldn't reach the network, retry in a few seconds". The two sentences lead
+ * to completely different actions.
+ *
+ *   Node / undici  `fetch failed`
+ *   Chromium       `TypeError: Failed to fetch`   — same words, reversed
+ *   Firefox        `NetworkError when attempting to fetch resource.`
+ *   WebKit         `Load failed`
+ *
+ * Two alternatives are deliberately narrow rather than generous, because a
+ * false positive here is worse than a miss — it would tell a user to retry
+ * something that will fail identically every time:
+ *
+ *   `Load failed` is anchored to its `TypeError:` prefix. Alone it is two
+ *   common English words that would swallow unrelated messages.
+ *
+ *   `NetworkError` is matched as Firefox's single token, not as the loose two
+ *   words "network error". The original pattern used the loose form, and it
+ *   matched prose like "the network error-free path" — harmless in practice,
+ *   but a regex that matches English rather than error strings will eventually
+ *   mislabel something real.
+ */
+const NETWORK_FAILURE =
+  /fetch failed|failed to fetch|networkerror|TypeError: Load failed|timed? ?out|ECONN|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|socket hang up|HTTP request failed|(?:status|code)\D{0,4}50[234]\b|bad gateway|service unavailable|gateway time-?out/i;
+
+/**
  * Turn a viem/RPC error into something a first-time user can read.
  *
  * Judging criterion 1 asks for "plain-language error handling"; the default
@@ -137,7 +168,7 @@ export function humanizeTxError(err: unknown): FriendlyError {
     };
   }
 
-  if (/fetch failed|network error|timeout|ECONN|socket hang up|503|502/i.test(raw)) {
+  if (NETWORK_FAILURE.test(raw)) {
     return {
       code: "network",
       title: "Couldn't reach the Aevum network.",
