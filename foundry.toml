@@ -51,6 +51,21 @@ fuzz = {runs = 1024}
 [fuzz]
 runs = 256
 
+# Stateful invariant runs. `fail_on_revert = false` is required, not preferred:
+# VaultHandler deliberately makes some illegal calls (a stranger capturing, a
+# reclaim before expiry) so the guard rails are exercised, and those must be
+# allowed to revert. The handler compensates by predicting the outcome of every
+# call it makes and recording a violation when reality disagrees — see
+# `invariant_handlerExpectationsHeld`. Depth is kept at 100 rather than the
+# 500 default because the invariant functions iterate every hold ever opened,
+# which is quadratic in depth.
+[invariant]
+runs = 128
+depth = 100
+fail_on_revert = false
+call_override = false
+shrink_run_limit = 5000
+
 [rpc_endpoints]
 aevum = "${AEVUM_RPC_URL}"
 
