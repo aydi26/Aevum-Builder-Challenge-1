@@ -76,7 +76,7 @@ git clone --recurse-submodules <repo> && cd <repo>
 cp .env.example .env     # fill PRIVATE_KEY (testnet key only)
 pnpm install             # must precede any forge command — OZ resolves from node_modules
 pnpm check:network       # confirms chain 44005 + tUSD8 decimals
-forge test -vv           # 15 tests, and the scenario logs read as English
+forge test -vv           # 240 tests; the 9 scenario logs read as English
 pnpm build               # builds @aevum/sdk; typecheck depends on it
 pnpm typecheck           # clean across all three workspace projects
 pnpm dev                 # app boots, connects, shows live chain data
