@@ -1,5 +1,6 @@
 import {AEVUM_CHAIN_ID, AEVUM_RPC_URL, TUSD8} from "@aevum/sdk";
 
+import {VAULT_ADDRESS, VAULT_OVERRIDE_INVALID} from "@/lib/contracts";
 import {env, inspectEnv} from "@/lib/env";
 
 /**
@@ -155,9 +156,32 @@ export async function GET(): Promise<Response> {
     failures.push(`${problem.name} is misconfigured`);
   }
 
+  /**
+   * The vault the app will actually use, not just the one the environment
+   * names.
+   *
+   * `src/lib/contracts.ts` resolves the address from the environment, then from
+   * `contracts/deployments/44005.json`, then from `@aevum/sdk`, so a clean
+   * clone with no `.env` still reads the live vault. Reporting `null` here
+   * because one `NEXT_PUBLIC_*` variable is unset would be a false negative: a
+   * reviewer curling this endpoint would be told authorize/capture is
+   * unavailable while the app was happily rendering holds. A *malformed*
+   * override is the opposite case and stays a failure — see `contracts.ts`.
+   */
   const softWarnings = [...warnings];
-  if (!env.vaultAddress) {
-    softWarnings.push("PreAuthVault address is not configured yet — authorize/capture is unavailable");
+  if (VAULT_OVERRIDE_INVALID) {
+    failures.push(
+      "NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS is set to something that is not a usable vault address",
+    );
+  } else if (VAULT_ADDRESS === null) {
+    softWarnings.push(
+      "PreAuthVault address is not configured anywhere — authorize/capture is unavailable",
+    );
+  } else if (!env.vaultAddress) {
+    softWarnings.push(
+      `PreAuthVault resolved from the committed deployment registry (${VAULT_ADDRESS}); ` +
+        "set NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS to pin it explicitly",
+    );
   }
 
   const healthy = failures.length === 0;
@@ -191,9 +215,13 @@ export async function GET(): Promise<Response> {
         tokenDecimals,
         decimalsMatch,
       },
-      // `null`, not a zero address: "not deployed yet" is a different fact
+      // `null`, not a zero address: "no vault resolvable" is a different fact
       // from "deployed at 0x000…0", and the difference matters to the UI.
-      preAuthVault: env.vaultAddress,
+      // `source` says where the address came from, so a reviewer can tell a
+      // pinned deploy from one reading the committed registry.
+      preAuthVault: VAULT_ADDRESS,
+      preAuthVaultSource:
+        VAULT_ADDRESS === null ? null : env.vaultAddress ? "environment" : "deployment-registry",
     },
   } as const;
 

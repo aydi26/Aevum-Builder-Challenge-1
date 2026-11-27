@@ -4,13 +4,14 @@ import {
   AEVUM_CHAIN_ID,
   AEVUM_FAUCET_URL,
   erc20Abi,
-  explorer,
   formatTusd8,
   shortenHex,
   TUSD8,
 } from "@aevum/sdk";
 import {formatEther} from "viem";
 import {useAccount, useBalance, useBlockNumber, useChainId, useReadContract} from "wagmi";
+
+import {addressLink, TOKEN_ADDRESS, tokenLink} from "@/lib/contracts";
 
 /**
  * Live chain panel. Doubles as the app's smoke test: if these numbers are
@@ -26,7 +27,7 @@ export function NetworkStatus() {
   const {data: gasBalance} = useBalance({address, query: {enabled: isConnected}});
 
   const {data: tusd8Balance} = useReadContract({
-    address: TUSD8.address,
+    address: TOKEN_ADDRESS,
     abi: erc20Abi,
     functionName: "balanceOf",
     args: address ? [address] : undefined,
@@ -54,11 +55,7 @@ export function NetworkStatus() {
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
         <Stat label="Chain ID" value={String(AEVUM_CHAIN_ID)} />
         <Stat label="Head block" value={blockNumber ? blockNumber.toString() : "…"} />
-        <Stat
-          label="tUSD8"
-          value={shortenHex(TUSD8.address)}
-          href={explorer.token(TUSD8.address)}
-        />
+        <Stat label="tUSD8" value={shortenHex(TOKEN_ADDRESS)} href={tokenLink(TOKEN_ADDRESS)} />
         <Stat label="Decimals" value={String(TUSD8.decimals)} />
       </dl>
 
@@ -67,7 +64,7 @@ export function NetworkStatus() {
           <p className="mb-3 font-mono text-xs text-ink-soft">
             <a
               className="underline decoration-dotted hover:text-brand"
-              href={explorer.address(address!)}
+              href={addressLink(address!)}
               target="_blank"
               rel="noreferrer"
             >
