@@ -156,38 +156,51 @@ jobs:
       # Every `vercel` command runs from the repository root. Root Directory
       # (`app`) is a *project* setting that the CLI applies itself; running
       # from app/ would make it look for app/app.
+      #
+      # Values reach the shell through `env:` rather than being interpolated
+      # into the script text: a pull request's branch name is chosen by whoever
+      # opened it, and `${{ }}` substitution happens before bash parses the
+      # line, so a branch called `$(curl …)` would otherwise execute.
       - name: Pull Vercel environment
-        run: vercel pull --yes --environment=preview --git-branch="${{ github.head_ref }}" --token="${{ secrets.VERCEL_TOKEN }}"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          BRANCH: ${{ github.head_ref }}
+        run: vercel pull --yes --environment=preview --git-branch="$BRANCH" --token="$VERCEL_TOKEN"
 
       # VERCEL_GIT_* are System Environment Variables that Vercel populates for
       # its own builds. With `deploy --prebuilt` the build happens here, where
       # they are absent, so they are supplied explicitly — next.config.ts bakes
       # the sha into the bundle for /api/health to report.
       - name: Build
-        run: vercel build --token="${{ secrets.VERCEL_TOKEN }}"
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_GIT_COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
           VERCEL_GIT_COMMIT_REF: ${{ github.head_ref }}
+        run: vercel build --token="$VERCEL_TOKEN"
 
       # `--archive=tgz` uploads one tarball instead of thousands of files,
       # which keeps a Next.js build under the files-per-deployment limit.
       - id: deploy
         name: Deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          BRANCH: ${{ github.head_ref }}
         run: |
           url="$(vercel deploy --prebuilt --archive=tgz \
             --meta githubDeployment=1 \
-            --meta githubCommitRef="${{ github.head_ref }}" \
-            --token="${{ secrets.VERCEL_TOKEN }}")"
+            --meta githubCommitRef="$BRANCH" \
+            --token="$VERCEL_TOKEN")"
           echo "url=${url}" >> "$GITHUB_OUTPUT"
 
       # /api/health returns 503 when the deploy is pointed at the wrong chain
       # or the RPC is down, so --fail turns that into a red check.
       - name: Smoke test /api/health
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
         run: |
           set -euo pipefail
-          echo "GET ${{ steps.deploy.outputs.url }}/api/health"
-          curl --fail --show-error --silent --max-time 30 \
-            "${{ steps.deploy.outputs.url }}/api/health" | tee /dev/stderr
+          echo "GET ${DEPLOY_URL}/api/health"
+          curl --fail --show-error --silent --max-time 30 "${DEPLOY_URL}/api/health" | tee /dev/stderr
 
       # Edits one comment in place instead of adding a new one per push.
       - uses: marocchino/sticky-pull-request-comment@v3
@@ -227,27 +240,36 @@ jobs:
       - name: Install Vercel CLI
         run: npm install --global vercel@latest
 
+      # Same shape as the preview job, including passing every value through
+      # `env:` rather than interpolating it into the script.
       - name: Pull Vercel environment
-        run: vercel pull --yes --environment=production --token="${{ secrets.VERCEL_TOKEN }}"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
 
       - name: Build
-        run: vercel build --prod --token="${{ secrets.VERCEL_TOKEN }}"
         env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
           VERCEL_GIT_COMMIT_REF: ${{ github.ref_name }}
+        run: vercel build --prod --token="$VERCEL_TOKEN"
 
       - id: deploy
         name: Deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           url="$(vercel deploy --prebuilt --prod --archive=tgz \
             --meta githubDeployment=1 \
-            --meta githubCommitRef="${{ github.ref_name }}" \
-            --token="${{ secrets.VERCEL_TOKEN }}")"
+            --meta githubCommitRef="$BRANCH" \
+            --token="$VERCEL_TOKEN")"
           echo "url=${url}" >> "$GITHUB_OUTPUT"
 
       - name: Smoke test /api/health
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
         run: |
           set -euo pipefail
-          echo "GET ${{ steps.deploy.outputs.url }}/api/health"
-          curl --fail --show-error --silent --max-time 30 \
-            "${{ steps.deploy.outputs.url }}/api/health" | tee /dev/stderr
+          echo "GET ${DEPLOY_URL}/api/health"
+          curl --fail --show-error --silent --max-time 30 "${DEPLOY_URL}/api/health" | tee /dev/stderr
