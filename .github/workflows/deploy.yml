@@ -1,0 +1,253 @@
+name: Deploy
+
+# GitHub Actions owns the gate, Vercel owns the hosting.
+#
+# Vercel's own git integration is switched off in app/vercel.json
+# (`git.deploymentEnabled: false`), so a push never triggers a Vercel-side
+# build. Everything goes through this workflow instead, which means contracts,
+# types and the frontend build all have to pass *before* anything is published.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# One deploy per pull request (or per branch on push); superseded runs are
+# cancelled so a rapid series of pushes does not race to publish.
+concurrency:
+  group: deploy-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+# Read-only by default. The preview job widens this for itself alone.
+permissions:
+  contents: read
+
+env:
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+jobs:
+  contracts:
+    name: Contracts
+    runs-on: ubuntu-latest
+    steps:
+      # Checks out the repo. `submodules: recursive` is required: forge-std is
+      # a git submodule at lib/forge-std and forge will not build without it.
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      # Installs forge/cast/anvil.
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      # Installs Node 24 and pnpm (version read from `packageManager` in the
+      # root package.json, i.e. pnpm 11), caches the store, and runs
+      # `pnpm install` itself — this action installs by default.
+      #
+      # That install has to happen before `forge build`: foundry.toml remaps
+      # @openzeppelin to ./node_modules, so the Solidity imports do not
+      # resolve until pnpm has populated it. Keeping this step above the forge
+      # steps is what guarantees the ordering.
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+
+      - name: Check formatting
+        run: forge fmt --check
+
+      - name: Build contracts
+        run: forge build --sizes
+
+      - name: Test contracts
+        run: forge test -vv
+
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Installs Node 24 + pnpm and runs `pnpm install` (the action's default).
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          cache: true
+          require-lockfile: true
+
+      # @aevum/app and the root tsconfig both resolve @aevum/sdk through its
+      # compiled dist/, so the SDK has to be built before anything is checked.
+      - name: Build SDK
+        run: pnpm --filter @aevum/sdk build
+
+      - name: Typecheck workspaces
+        run: pnpm typecheck
+
+  changes:
+    name: Detect deployable changes
+    runs-on: ubuntu-latest
+    outputs:
+      deployable: ${{ steps.detect.outputs.deployable }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Need the base commit as well as HEAD to diff against it.
+          fetch-depth: 0
+
+      - id: detect
+        name: Diff watched paths
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -uo pipefail
+          watched=(app packages pnpm-lock.yaml pnpm-workspace.yaml package.json)
+
+          # No usable base: first push to a branch, a force-push, or an empty
+          # `github.event.before` (all-zero sha). Deploy rather than guess —
+          # a skipped deploy is invisible, an extra one is merely slower.
+          if [ -z "${BASE_SHA}" ] \
+            || [ "${BASE_SHA}" = "0000000000000000000000000000000000000000" ] \
+            || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "No usable base commit ('${BASE_SHA}') — treating this as deployable."
+            echo "deployable=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git diff --quiet "${BASE_SHA}" HEAD -- "${watched[@]}"; then
+            echo "No deployable path changed since ${BASE_SHA}."
+            echo "deployable=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Deployable paths changed since ${BASE_SHA}:"
+            git diff --name-only "${BASE_SHA}" HEAD -- "${watched[@]}" | sed 's/^/  /'
+            echo "deployable=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  preview:
+    name: Preview deploy
+    needs: [contracts, typecheck, changes]
+    if: >-
+      github.event_name == 'pull_request' &&
+      needs.changes.outputs.deployable == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Only this job needs to write, and only to leave the preview comment.
+      pull-requests: write
+    environment:
+      name: preview
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # `install: false`: dependencies are installed by `vercel build`, which
+      # runs our own installCommand. pnpm must still be on PATH for that, or
+      # the build dies with "pnpm: command not found".
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          install: false
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      # Every `vercel` command runs from the repository root. Root Directory
+      # (`app`) is a *project* setting that the CLI applies itself; running
+      # from app/ would make it look for app/app.
+      - name: Pull Vercel environment
+        run: vercel pull --yes --environment=preview --git-branch="${{ github.head_ref }}" --token="${{ secrets.VERCEL_TOKEN }}"
+
+      # VERCEL_GIT_* are System Environment Variables that Vercel populates for
+      # its own builds. With `deploy --prebuilt` the build happens here, where
+      # they are absent, so they are supplied explicitly — next.config.ts bakes
+      # the sha into the bundle for /api/health to report.
+      - name: Build
+        run: vercel build --token="${{ secrets.VERCEL_TOKEN }}"
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          VERCEL_GIT_COMMIT_REF: ${{ github.head_ref }}
+
+      # `--archive=tgz` uploads one tarball instead of thousands of files,
+      # which keeps a Next.js build under the files-per-deployment limit.
+      - id: deploy
+        name: Deploy
+        run: |
+          url="$(vercel deploy --prebuilt --archive=tgz \
+            --meta githubDeployment=1 \
+            --meta githubCommitRef="${{ github.head_ref }}" \
+            --token="${{ secrets.VERCEL_TOKEN }}")"
+          echo "url=${url}" >> "$GITHUB_OUTPUT"
+
+      # /api/health returns 503 when the deploy is pointed at the wrong chain
+      # or the RPC is down, so --fail turns that into a red check.
+      - name: Smoke test /api/health
+        run: |
+          set -euo pipefail
+          echo "GET ${{ steps.deploy.outputs.url }}/api/health"
+          curl --fail --show-error --silent --max-time 30 \
+            "${{ steps.deploy.outputs.url }}/api/health" | tee /dev/stderr
+
+      # Edits one comment in place instead of adding a new one per push.
+      - uses: marocchino/sticky-pull-request-comment@v3
+        with:
+          header: vercel-preview
+          message: |
+            ### Hold8 preview
+
+            | | |
+            | --- | --- |
+            | Preview | ${{ steps.deploy.outputs.url }} |
+            | Health | ${{ steps.deploy.outputs.url }}/api/health |
+            | Commit | `${{ github.event.pull_request.head.sha }}` |
+
+            `/api/health` re-checks chain id 44005 and the tUSD8 `decimals() == 6`
+            against the live RPC on every request.
+
+  production:
+    name: Production deploy
+    needs: [contracts, typecheck, changes]
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.deployable == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/setup@v3
+        with:
+          runtime: node@24
+          install: false
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel environment
+        run: vercel pull --yes --environment=production --token="${{ secrets.VERCEL_TOKEN }}"
+
+      - name: Build
+        run: vercel build --prod --token="${{ secrets.VERCEL_TOKEN }}"
+        env:
+          VERCEL_GIT_COMMIT_SHA: ${{ github.sha }}
+          VERCEL_GIT_COMMIT_REF: ${{ github.ref_name }}
+
+      - id: deploy
+        name: Deploy
+        run: |
+          url="$(vercel deploy --prebuilt --prod --archive=tgz \
+            --meta githubDeployment=1 \
+            --meta githubCommitRef="${{ github.ref_name }}" \
+            --token="${{ secrets.VERCEL_TOKEN }}")"
+          echo "url=${url}" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test /api/health
+        run: |
+          set -euo pipefail
+          echo "GET ${{ steps.deploy.outputs.url }}/api/health"
+          curl --fail --show-error --silent --max-time 30 \
+            "${{ steps.deploy.outputs.url }}/api/health" | tee /dev/stderr
