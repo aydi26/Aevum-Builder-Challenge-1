@@ -26,6 +26,11 @@ jobs:
       # code-scanning database. Not granted on pull requests from forks, which
       # is why the upload step tolerates failure.
       security-events: write
+      # Also required by upload-sarif: it reads the workflow run to attach the
+      # analysis to this ref. Omitting it fails the upload with
+      # "Resource not accessible by integration - .../get-a-workflow-run",
+      # which `continue-on-error` then hides as a green step.
+      actions: read
     steps:
       # actions/checkout — lib/forge-std is a submodule and the build below
       # needs it.
