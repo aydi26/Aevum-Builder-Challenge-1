@@ -1,0 +1,61 @@
+Hold8 — an expired hold unwinds to its payer
+────────────────────────────────────────────
+
+chain      44005 (Aevum testnet) · head block 4272116 · chain time 1795795864
+vault      0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369
+.env       C:\Users\adria\HACKATHON\Aevum-Builder-Challenge-1\.env
+escrow     0.05 tUSD8, returned in full — this run is net zero in tUSD8
+hold life  60s
+
+Open a short-lived hold
+·······················
+
+approve(vault, 0.05 tUSD8) — success, 55568 gas
+  https://explorer-test.qday.info/tx/0xb7db1bfb2e25d43dd3a41d5a0d471d23e6b279c3b2027858a5e331dddef622f4
+authorize(merchant, 0.05 tUSD8, expires 27 November 2026 at 16:12 UTC) — success, 147094 gas
+  https://explorer-test.qday.info/tx/0x073c17f0edbdef4f88e42f0d6e36ba350fc4888b806d582334b24c6f12ca1441
+  opened hold #10, 0.05 tUSD8 escrowed
+
+Before expiry, reclaim is refused: mirror says HoldNotYetExpired, the contract says HoldNotYetExpired. Hold #10 doesn't expire until 27 November 2026 at 16:12 UTC.
+
+Wait for the chain's own clock
+······························
+
+Hold #10 expires at chain time 1795795926. There is no vm.warp on a live chain:
+  chain time 1795795869 · 58s to go
+  chain time 1795795874 · 53s to go
+  chain time 1795795880 · 47s to go
+  chain time 1795795885 · 42s to go
+  chain time 1795795890 · 37s to go
+  chain time 1795795895 · 32s to go
+  chain time 1795795901 · 26s to go
+  chain time 1795795906 · 21s to go
+  chain time 1795795911 · 16s to go
+  chain time 1795795917 · 10s to go
+  chain time 1795795923 · 4s to go
+  chain time 1795795928 · past 1795795926. Anyone may now return the funds.
+
+Sweep it from a stranger's key
+······························
+
+mirror      allowed — Hold #10 expired on 27 November 2026 at 16:12 UTC; anyone may return 0.05 tUSD8 to 0xE7b7D74F2968697Da0545d298AD156A3e8867842.
+eth_call    allowed
+sweeper     0x3b8EFe3c178a86B056D5A74c5a117C1C9F477B86
+            not the payer (0xE7b7D74F2968697Da0545d298AD156A3e8867842),
+            not the merchant (0xd1E3Aa808bEf97d516f35e239f42a3be96648893),
+            and holds no mandate. It gains nothing but the gas bill.
+tx          0x86b88b2fdc048069f577b97b15480bcd02b1deed68863227fd0b9c5b5ad50238
+receipt     success · 76412 gas · block 4272182
+explorer    https://explorer-test.qday.info/tx/0x86b88b2fdc048069f577b97b15480bcd02b1deed68863227fd0b9c5b5ad50238
+
+Verdict
+───────
+
+hold state     Reclaimed
+payer tUSD8    1.66 tUSD8 at the start of this run, 1.66 tUSD8 now
+               expected 1.66 tUSD8 − 0.05 tUSD8 escrowed + 0.05 tUSD8 returned = 1.66 tUSD8 — exact
+sweeper tUSD8  0.00 tUSD8 — it never touches the money it releases
+solvency       2.17 tUSD8 held vs 2.17 tUSD8 owed — healthy
+
+PASS — hold #10 expired, a stranger returned 0.05 tUSD8 to the payer, and the vault is still solvent.
+
