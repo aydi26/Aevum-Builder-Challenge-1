@@ -1,0 +1,4 @@
+# Static analysis toolchain for .github/workflows/slither.yml.
+# Pinned so a CI run is reproducible; the `pip` dependabot entry in
+# .github/dependabot.yml keeps it moving.
+slither-analyzer==0.11.6
