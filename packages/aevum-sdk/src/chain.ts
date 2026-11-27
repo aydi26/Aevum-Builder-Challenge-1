@@ -39,9 +39,18 @@ export const AEVUM_RPC_URL = "https://rpc-test.qday.info" as const;
 export const AEVUM_EXPLORER_URL = "https://explorer-test.qday.info" as const;
 export const AEVUM_FAUCET_URL = "https://faucet.qday.info/en" as const;
 
-/** EIP-3085 payload, for `wallet_addEthereumChain` in a browser wallet. */
+/**
+ * EIP-3085 payload, for `wallet_addEthereumChain` in a browser wallet.
+ *
+ * `chainId` is derived from {@link AEVUM_CHAIN_ID} rather than written out. It
+ * was hand-written as `"0xABD5"` once, which is 43989 — and the comment beside
+ * it said `44005`, so it read as verified. A wallet given that payload adds a
+ * network that does not exist, and every transaction afterwards fails on a
+ * chain mismatch the user cannot diagnose. Deriving it makes the class of bug
+ * unreachable; `chain.test.ts` also asserts the two agree.
+ */
 export const aevumAddChainParams = {
-  chainId: "0xABD5", // 44005
+  chainId: `0x${AEVUM_CHAIN_ID.toString(16).toUpperCase()}` as const, // 0xABE5
   chainName: "Aevum Testnet",
   nativeCurrency: {name: "Test QDAY", symbol: "tQDAY", decimals: 18},
   rpcUrls: [AEVUM_RPC_URL],

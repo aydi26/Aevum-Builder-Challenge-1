@@ -64,7 +64,40 @@ export function resolveVaultAddress(
   chainId: number = AEVUM_CHAIN_ID,
 ): Address | undefined {
   const trimmed = override?.trim();
-  if (trimmed) return trimmed as Address;
+  if (trimmed) {
+    // A malformed override is an operator mistake, and both of the quiet
+    // options are worse than failing. Returning it unchecked sends every read
+    // at a non-existent contract, which looks like an empty vault. Falling back
+    // to the default instead hides the mistake behind something that works, so
+    // the operator believes an override took effect that did not. Throw.
+    if (!ADDRESS_RE.test(trimmed)) {
+      throw new InvalidVaultAddressError(trimmed);
+    }
+    return trimmed as Address;
+  }
   const known = AEVUM_DEPLOYMENTS[chainId as keyof typeof AEVUM_DEPLOYMENTS];
   return known?.preAuthVault;
+}
+
+/** 20-byte hex. Case-insensitive: callers may pass lowercase or checksummed. */
+const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
+
+/**
+ * A configured vault address is not an address.
+ *
+ * Distinct from "no deployment on this chain", which {@link resolveVaultAddress}
+ * reports by returning `undefined`. This one means someone set a value and got
+ * it wrong, which is actionable in a way that an absent value is not — so the
+ * message names the offending value and where it most likely came from.
+ */
+export class InvalidVaultAddressError extends Error {
+  readonly value: string;
+  constructor(value: string) {
+    super(
+      `"${value}" is not a 20-byte address. Check NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS ` +
+        `or HOLD8_VAULT; leave it unset to use the known deployment for this chain.`,
+    );
+    this.name = "InvalidVaultAddressError";
+    this.value = value;
+  }
 }
