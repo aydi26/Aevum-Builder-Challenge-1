@@ -10,6 +10,10 @@
   },
   "scripts": {
     "check:network": "tsx scripts/check-network.ts",
+    "agent:dry-run": "tsx agent/src/worker.ts",
+    "agent": "tsx agent/src/worker.ts",
+    "demo:mandate": "tsx agent/src/demo-mandate.ts",
+    "demo:sweep": "tsx agent/src/demo-sweep.ts",
     "build": "pnpm -r build",
     "test": "pnpm test:contracts && pnpm -r --if-present test",
     "test:contracts": "forge test -vv",

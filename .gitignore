@@ -43,3 +43,10 @@ Thumbs.db
 # --- scratch ---
 tmp/
 scratch/
+
+# --- proof artifacts ---
+# `pnpm demo:mandate --save proof/mandate/` commits table.txt and run.json: one
+# real run, the artifact that survives a dead demo URL. Every run also drops a
+# timestamped copy in runs/, which is local history — committing it would turn
+# git log into a log of testnet weather.
+proof/*/runs/

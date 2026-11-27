@@ -1,0 +1,12 @@
+[
+  {
+    "n": 1,
+    "scenario": "reclaim(10) by a stranger after expiry",
+    "outcome": "RECLAIMED",
+    "errorName": null,
+    "hash": "0x86b88b2fdc048069f577b97b15480bcd02b1deed68863227fd0b9c5b5ad50238",
+    "gasUsed": "76412",
+    "blockNumber": "4272182",
+    "explorer": "https://explorer-test.qday.info/tx/0x86b88b2fdc048069f577b97b15480bcd02b1deed68863227fd0b9c5b5ad50238"
+  }
+]
