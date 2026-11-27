@@ -173,11 +173,12 @@ The practical claim is bounded and testable: **a leaked agent key cannot steal.*
 
 | Real, on this commit | Simulated, or not yet |
 |---|---|
-| The contract and its 22 named reverts — `forge build` and `forge test -vv` reproduce everything quoted above | Tests escrow `MockTUSD8`, a local 6-decimal mock, not the deployed tUSD8 |
-| Chain facts asserted live against the node: chain `44005`, `decimals() == 6`, supply 3,227,400.00 tUSD8, gas price 1 gwei, base fee 7 wei, ~1 s blocks | No contract of ours is deployed to Aevum yet, so there are no transaction hashes to replay |
-| `eth_getLogs` behaviour, `eth_subscribe` rejection, PUSH0 acceptance and `TLOAD` rejection — each probed over JSON-RPC, outputs in [`docs/FRICTION-LOG.md`](./docs/FRICTION-LOG.md) | The deterministic capture agent is specified but not implemented |
-| `@aevum/sdk` — chain definition, 6-decimal helpers, resilient receipts, `humanizeTxError` — builds and typechecks clean | The Next.js app is scaffolded and reads live chain state; the merchant console and payer flows are in progress |
-| `pnpm check:network` as an executable preflight that fails the build if any documented chain fact has changed | No audit, no mainnet, no economic security of any kind |
+| The contract and its 22 named reverts — `forge build` and `forge test -vv` reproduce everything quoted above | The **test suite** escrows `MockTUSD8`, a local 6-decimal mock. The **deployed vault** escrows the real tUSD8 |
+| **The deployment**: vault live and source-verified, seven holds seeded through every state, 17 transactions you can open — all listed in [`docs/DEMO-SCRIPT.md`](./docs/DEMO-SCRIPT.md) and each verified with `cast receipt` before being written down | The app is **not hosted**. The merchant console and payer view run locally; `docs/DEPLOY-VERCEL.md` is the checklist to create a public URL |
+| **The permissionless reclaim**, performed by an address with no relationship to the hold, which received nothing and paid the gas | The deterministic capture agent is specified and in progress; its boundaries are already executable as the table above |
+| Chain facts asserted live against the node: chain `44005`, `decimals() == 6`, supply 3,227,400.00 tUSD8, gas price 1 gwei, base fee 7 wei, ~1 s blocks | Amounts are in **cents**, not hundreds, because the faucet gives about 5 tUSD8 per 24 h. The primitive does not care; a screenshot would look better with bigger numbers and we are not going to fake them |
+| `eth_getLogs` behaviour, `eth_subscribe` rejection, PUSH0 acceptance and `TLOAD` rejection — each probed over JSON-RPC, outputs in [`docs/FRICTION-LOG.md`](./docs/FRICTION-LOG.md) | No audit, no mainnet, no economic security of any kind |
+| `@aevum/sdk` — chain definition, 6-decimal helpers, resilient receipts, `humanizeTxError`, and an ABI checked against the compiled artifact so it cannot drift | The seeded holds were created by us, not by third-party users. There is no external usage to report and we are not implying any |
 
 ## Testnet deployment
 
