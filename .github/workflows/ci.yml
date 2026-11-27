@@ -117,7 +117,7 @@ jobs:
 
       # pnpm/action-setup — installs the pnpm binary (pinned to the major
       # version in package.json#packageManager).
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11
       # actions/setup-node — provides Node 20 and caches the pnpm store.
@@ -224,7 +224,7 @@ jobs:
         with:
           submodules: recursive
       # pnpm/action-setup — installs pnpm.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11
       # actions/setup-node — Node 20 + pnpm store cache.
@@ -298,7 +298,7 @@ jobs:
       # actions/checkout — no submodules needed, this job never runs forge.
       - uses: actions/checkout@v4
       # pnpm/action-setup — installs pnpm.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11
       # actions/setup-node — Node 20 + pnpm store cache.
@@ -336,7 +336,7 @@ jobs:
       # actions/checkout — no submodules needed, this job never runs forge.
       - uses: actions/checkout@v4
       # pnpm/action-setup — installs pnpm.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 11
       # actions/setup-node — Node 20 + pnpm store cache.
