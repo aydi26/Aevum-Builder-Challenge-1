@@ -139,7 +139,7 @@ jobs:
       # Solidity source plus foundry.toml, because a compiler-settings change
       # invalidates the artifacts just as surely as a source change does.
       - name: Cache Foundry artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             contracts/out
@@ -242,7 +242,7 @@ jobs:
       # coverage builds with the optimizer off, so the two artifact sets are
       # not interchangeable.
       - name: Cache Foundry artifacts (coverage)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             contracts/out
@@ -350,7 +350,7 @@ jobs:
       # lockfile plus the app sources; a restore-key hit still helps because
       # Next revalidates per-module.
       - name: Cache Next.js build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: app/.next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('app/**/*.ts', 'app/**/*.tsx', 'app/**/*.mjs', 'app/**/*.css') }}
