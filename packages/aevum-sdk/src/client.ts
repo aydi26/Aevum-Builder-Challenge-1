@@ -27,12 +27,23 @@ export const DEFAULT_POLLING_INTERVAL = 2_000;
 // cannot be named across a pnpm symlink during declaration emit (TS2742).
 export function createAevumPublicClient(
   rpcUrl: string = AEVUM_RPC_URL,
+  opts: {batch?: boolean} = {},
 ): PublicClient<HttpTransport, Chain> {
   return createPublicClient({
     chain: aevumTestnet,
     // `retryCount` matters: a public testnet RPC will drop the occasional
     // request, and an unretried read shows up as a blank number in the UI.
-    transport: http(rpcUrl, {retryCount: 3, retryDelay: 500, timeout: 20_000}),
+    //
+    // JSON-RPC batching is on by default because Aevum's RPC supports it and
+    // showed no rate limiting even at 60 concurrent requests. A hold list that
+    // reads ten `getHold`s becomes one HTTP round trip instead of ten. Pass
+    // `{batch: false}` if you are behind a proxy that mangles batch arrays.
+    transport: http(rpcUrl, {
+      retryCount: 3,
+      retryDelay: 500,
+      timeout: 20_000,
+      batch: opts.batch === false ? false : {wait: 16},
+    }),
     pollingInterval: DEFAULT_POLLING_INTERVAL,
   });
 }
