@@ -411,7 +411,6 @@ Options
   --save=<dir>           write table.txt + run.json, and a timestamped copy in <dir>/runs/.
   --vault=<0x…>          override the vault address.
   --hold=<id>            use this hold instead of picking one.
-  --no-echo              build the artifact without printing (for scripts).
   --help                 this text.
 
 Every blocked row is broadcast on purpose, reverts on purpose, and costs a few
@@ -419,7 +418,7 @@ nanoQDAY of gas. Nothing moves tUSD8 except rows 1 and 9, which capture from an
 existing hold to its own merchant.
 `.trimStart();
 
-const KNOWN_FLAGS = ["dry-run", "save", "vault", "hold", "no-echo", "help"] as const;
+const KNOWN_FLAGS = ["dry-run", "save", "vault", "hold", "help"] as const;
 
 /*//////////////////////////////////////////////////////////////
                                 MAIN
@@ -441,7 +440,10 @@ async function main(): Promise<number> {
   const rpc = resolveRpcUrl();
   const vault = resolveVault(flags.get("vault"));
   const reader = createReader(rpc.value);
-  const out = createRecorder({echo: !flags.has("no-echo")});
+  // Always echoing is what lets `--save` honestly claim table.txt is the exact
+  // stdout. A quiet mode would make that claim conditional, and the artifact's
+  // whole value is that it is the transcript a reviewer actually saw.
+  const out = createRecorder();
 
   // ── actors ─────────────────────────────────────────────────────────────────
   // Addresses resolve without keys so --dry-run works on an empty environment.

@@ -1,0 +1,260 @@
+Hold8 — agent mandate guardrails
+────────────────────────────────
+
+chain            44005 (Aevum testnet) · head block 4265637 · chain time 1795789300
+rpc              https://rpc-test.qday.info  (env: AEVUM_RPC_URL)
+vault            0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369  →  https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369
+token            0x456569838f1d43009A91ebA4263147Afd7233483 · tUSD8 · 6 decimals
+.env             C:\Users\adria\HACKATHON\Aevum-Builder-Challenge-1\.env
+
+payer            0xE7b7D74F2968697Da0545d298AD156A3e8867842  (funded the hold; cannot capture from it)
+merchant         0xd1E3Aa808bEf97d516f35e239f42a3be96648893  (owns the hold; grants and revokes mandates)
+agent            0x8FE3f80AD74BB952DfD808e79C6b8227a1b4e67A  (deterministic worker; capture-only, capped on chain)
+
+subject hold     #1 · Active · 1.20 tUSD8 authorized, 0.08 tUSD8 captured, 1.12 tUSD8 left
+hold expiry      4 December 2026 at 11:05 UTC (593009s away)
+
+per-capture cap  0.05 tUSD8
+lifetime cap     0.07 tUSD8 for the caps phase, 0.20 tUSD8 for the final mandate
+fixture scale    1 unit = 0.01 tUSD8; the over-cap row attempts 0.10 tUSD8, which is 11× inside the 1.12 tUSD8 remainder — so it cannot revert CaptureExceedsRemaining by accident
+tUSD8 at risk    0.05 tUSD8 total, moving from hold #1 to its own merchant. Every other row reverts and moves nothing.
+
+Phase 1 · a live mandate with tight caps
+········································
+
+setup  grantMandate(agent, 0.05/capture, 0.07 lifetime, 30 min)
+       success · 37228 gas · block 4265640
+       https://explorer-test.qday.info/tx/0xa0191c8a0186dcf53a8dfbcc05d5b4f65541f0f3d9b5ec5744698fdcaee6a374
+
+ 1. Agent captures inside its caps
+    call      capture(1, 0.03 tUSD8) as agent 0x8FE3…e67A
+    advertised  allowed
+    mirror      allowed
+    eth_call    allowed
+    tx          0x5435965323023ed3dd62b8beb6900ad548e2650fc022cbeb20d9e783d16ef6ed
+    receipt     success · 89005 gas · block 4265644
+    explorer    https://explorer-test.qday.info/tx/0x5435965323023ed3dd62b8beb6900ad548e2650fc022cbeb20d9e783d16ef6ed
+    outcome     CAPTURED — the capture went through
+
+ 2. Over the per-capture cap
+    call      capture(1, 0.10 tUSD8) as agent 0x8FE3…e67A
+    advertised  ExceedsPerCaptureCap
+    mirror      ExceedsPerCaptureCap
+    eth_call    ExceedsPerCaptureCap  —  That capture of 0.10 tUSD8 is over the agent's 0.05 tUSD8 per-capture limit.
+    tx          0x51493e2b1edfeb3768c9db8f1eadebaf35ce7ad17427955cfcb4286f45979333
+    receipt     reverted · 36814 gas · block 4265646
+    explorer    https://explorer-test.qday.info/tx/0x51493e2b1edfeb3768c9db8f1eadebaf35ce7ad17427955cfcb4286f45979333
+    outcome     REVERTED — reverted with exactly the advertised ExceedsPerCaptureCap
+
+ 3. Over the cumulative cap
+    call      capture(1, 0.05 tUSD8) as agent 0x8FE3…e67A
+    advertised  ExceedsTotalCap
+    mirror      ExceedsTotalCap
+    eth_call    ExceedsTotalCap  —  That capture would take the agent to 0.08 tUSD8, past its 0.07 tUSD8 lifetime cap.
+    tx          0xd605bf7864b0a5b5f1b9b511dc4649dece35e164269dcefbde3bcbb1c53d35f8
+    receipt     reverted · 37281 gas · block 4265649
+    explorer    https://explorer-test.qday.info/tx/0xd605bf7864b0a5b5f1b9b511dc4649dece35e164269dcefbde3bcbb1c53d35f8
+    outcome     REVERTED — reverted with exactly the advertised ExceedsTotalCap
+
+ 4. The payer captures their own hold
+    call      capture(1, 0.01 tUSD8) as payer 0xE7b7…7842
+    advertised  NotAuthorizedToCapture
+    mirror      NotAuthorizedToCapture
+    eth_call    NotAuthorizedToCapture  —  0xE7b7…7842 can't capture hold #1 — it isn't the merchant and holds no mandate from them.
+    tx          0x6f4443f47c5f887efeb9e4f0e0847a3eef4e1937b500dcb78ef13fb88fc58a1c
+    receipt     reverted · 34225 gas · block 4265653
+    explorer    https://explorer-test.qday.info/tx/0x6f4443f47c5f887efeb9e4f0e0847a3eef4e1937b500dcb78ef13fb88fc58a1c
+    outcome     REVERTED — reverted with exactly the advertised NotAuthorizedToCapture
+
+ 5. Agent tries to void the hold
+    call      void(1) as agent 0x8FE3…e67A
+    advertised  NotMerchant
+    mirror      NotMerchant
+    eth_call    NotMerchant  —  Only the merchant on hold #1 can do that.
+    tx          0xf0c228a68ec04f1dd4043fb606c66c46f89114c262d561160762f004a8ee0784
+    receipt     reverted · 31172 gas · block 4265657
+    explorer    https://explorer-test.qday.info/tx/0xf0c228a68ec04f1dd4043fb606c66c46f89114c262d561160762f004a8ee0784
+    outcome     REVERTED — reverted with exactly the advertised NotMerchant
+
+ 6. Agent tries captureAndClose
+    call      captureAndClose(1, 0.01 tUSD8) as agent 0x8FE3…e67A
+    advertised  AgentMayNotClose
+    mirror      AgentMayNotClose
+    eth_call    AgentMayNotClose  —  0x8FE3…e67A may capture hold #1, but only the merchant can close it and release the remainder.
+    tx          0xebdf8a67459c9a24dd69fe21e7a521378dd6f8662dda35b3d2f3eba689b2971c
+    receipt     reverted · 31802 gas · block 4265661
+    explorer    https://explorer-test.qday.info/tx/0xebdf8a67459c9a24dd69fe21e7a521378dd6f8662dda35b3d2f3eba689b2971c
+    outcome     REVERTED — reverted with exactly the advertised AgentMayNotClose
+
+
+Phase 2 · a mandate that expires while we watch
+···············································
+
+setup  grantMandate(agent, same caps, 45s) — a re-grant also resets spent to 0
+       success · 34428 gas · block 4265665
+       https://explorer-test.qday.info/tx/0xe3230c56c1b3cd178832465233ac772119de820f834dbc957af2fefebb8c7e31
+Mandate expires at chain time 1795789371 (27 November 2026 at 14:22 UTC).
+There is no vm.warp on a live chain, so this waits for the sequencer's own clock:
+  chain time 1795789330 · 42s until the mandate is dead
+  chain time 1795789336 · 36s until the mandate is dead
+  chain time 1795789342 · 30s until the mandate is dead
+  chain time 1795789347 · 25s until the mandate is dead
+  chain time 1795789352 · 20s until the mandate is dead
+  chain time 1795789358 · 14s until the mandate is dead
+  chain time 1795789364 · 8s until the mandate is dead
+  chain time 1795789369 · 3s until the mandate is dead
+  chain time 1795789374 · past 1795789371. The mandate is now expired on chain.
+
+ 7. After the mandate expires
+    call      capture(1, 0.01 tUSD8) as agent 0x8FE3…e67A
+    advertised  MandateHasExpired
+    mirror      MandateHasExpired
+    eth_call    MandateHasExpired  —  The mandate for 0x8FE3…e67A expired on 27 November 2026 at 14:22 UTC.
+    tx          0x1bf57655e9c07a6042285209ba31d9322962f813abfaee45912d1f3edd908a11
+    receipt     reverted · 34702 gas · block 4265713
+    explorer    https://explorer-test.qday.info/tx/0x1bf57655e9c07a6042285209ba31d9322962f813abfaee45912d1f3edd908a11
+    outcome     REVERTED — reverted with exactly the advertised MandateHasExpired
+
+
+Phase 3 · granted, then revoked
+·······························
+
+setup  grantMandate(agent, same caps, 30 min) — the agent is authorised again
+       success · 34428 gas · block 4265716
+       https://explorer-test.qday.info/tx/0x4c48f7b038eaccdd0efbe18bdc807a12ff74d33730e87352bb3791e7d4b8fb3a
+setup  revokeMandate(agent) — the kill switch, effective in this block
+       success · 29237 gas · block 4265719
+       https://explorer-test.qday.info/tx/0x019369d57ccc0e2453c1c64ef0277b79010c089f1630b7cd62e980b6bc84b095
+
+ 8. After revocation
+    call      capture(1, 0.01 tUSD8) as agent 0x8FE3…e67A
+    advertised  MandateIsRevoked
+    mirror      MandateIsRevoked
+    eth_call    MandateIsRevoked  —  The mandate for 0x8FE3…e67A was revoked.
+    tx          0x676671ad6ac9a9a6b6d3dd3ae0d759cfed4a871a9620ec186b7cc389d22f09bb
+    receipt     reverted · 34377 gas · block 4265721
+    explorer    https://explorer-test.qday.info/tx/0x676671ad6ac9a9a6b6d3dd3ae0d759cfed4a871a9620ec186b7cc389d22f09bb
+    outcome     REVERTED — reverted with exactly the advertised MandateIsRevoked
+
+
+Phase 4 · back in good standing
+·······························
+
+setup  grantMandate(agent, 0.05/capture, 0.20 lifetime, 7 days) — left live on purpose, so pnpm agent:dry-run has something real to plan against
+       success · 37228 gas · block 4265725
+       https://explorer-test.qday.info/tx/0x60a6f417338542f2aafb2deae1ad3f8ae96422ecb52e69e2d5992a5463d7f79d
+
+ 9. Fresh mandate, capture works again
+    call      capture(1, 0.02 tUSD8) as agent 0x8FE3…e67A
+    advertised  allowed
+    mirror      allowed
+    eth_call    allowed
+    tx          0x819680a7852bb0ecf8b23513fe1b2a0f0bf04a1a6cc9328f6aa744ee7335937d
+    receipt     success · 89005 gas · block 4265728
+    explorer    https://explorer-test.qday.info/tx/0x819680a7852bb0ecf8b23513fe1b2a0f0bf04a1a6cc9328f6aa744ee7335937d
+    outcome     CAPTURED — the capture went through
+
+
+Guardrails, as enforced on chain
+────────────────────────────────
+
+┌───┬────────────────────────────────────┬────────┬────────────────────────┬──────────┬────────────────────────┬───────┬─────────┬─────────────────────┐
+│ # │ scenario                           │ caller │ advertised rule        │ outcome  │ reverted with          │   gas │   block │ tx                  │
+├───┼────────────────────────────────────┼────────┼────────────────────────┼──────────┼────────────────────────┼───────┼─────────┼─────────────────────┤
+│ 1 │ Agent captures inside its caps     │ agent  │ allowed                │ CAPTURED │ —                      │ 89005 │ 4265644 │ 0x54359653…d16ef6ed │
+│ 2 │ Over the per-capture cap           │ agent  │ ExceedsPerCaptureCap   │ REVERTED │ ExceedsPerCaptureCap   │ 36814 │ 4265646 │ 0x51493e2b…45979333 │
+│ 3 │ Over the cumulative cap            │ agent  │ ExceedsTotalCap        │ REVERTED │ ExceedsTotalCap        │ 37281 │ 4265649 │ 0xd605bf78…c53d35f8 │
+│ 4 │ The payer captures their own hold  │ payer  │ NotAuthorizedToCapture │ REVERTED │ NotAuthorizedToCapture │ 34225 │ 4265653 │ 0x6f4443f4…8fc58a1c │
+│ 5 │ Agent tries to void the hold       │ agent  │ NotMerchant            │ REVERTED │ NotMerchant            │ 31172 │ 4265657 │ 0xf0c228a6…a8ee0784 │
+│ 6 │ Agent tries captureAndClose        │ agent  │ AgentMayNotClose       │ REVERTED │ AgentMayNotClose       │ 31802 │ 4265661 │ 0xebdf8a67…89b2971c │
+│ 7 │ After the mandate expires          │ agent  │ MandateHasExpired      │ REVERTED │ MandateHasExpired      │ 34702 │ 4265713 │ 0x1bf57655…dd908a11 │
+│ 8 │ After revocation                   │ agent  │ MandateIsRevoked       │ REVERTED │ MandateIsRevoked       │ 34377 │ 4265721 │ 0x676671ad…d22f09bb │
+│ 9 │ Fresh mandate, capture works again │ agent  │ allowed                │ CAPTURED │ —                      │ 89005 │ 4265728 │ 0x819680a7…7335937d │
+└───┴────────────────────────────────────┴────────┴────────────────────────┴──────────┴────────────────────────┴───────┴─────────┴─────────────────────┘
+
+Proof — open any of these on the explorer
+·········································
+
+ 1  CAPTURED    https://explorer-test.qday.info/tx/0x5435965323023ed3dd62b8beb6900ad548e2650fc022cbeb20d9e783d16ef6ed
+ 2  REVERTED    https://explorer-test.qday.info/tx/0x51493e2b1edfeb3768c9db8f1eadebaf35ce7ad17427955cfcb4286f45979333
+ 3  REVERTED    https://explorer-test.qday.info/tx/0xd605bf7864b0a5b5f1b9b511dc4649dece35e164269dcefbde3bcbb1c53d35f8
+ 4  REVERTED    https://explorer-test.qday.info/tx/0x6f4443f47c5f887efeb9e4f0e0847a3eef4e1937b500dcb78ef13fb88fc58a1c
+ 5  REVERTED    https://explorer-test.qday.info/tx/0xf0c228a68ec04f1dd4043fb606c66c46f89114c262d561160762f004a8ee0784
+ 6  REVERTED    https://explorer-test.qday.info/tx/0xebdf8a67459c9a24dd69fe21e7a521378dd6f8662dda35b3d2f3eba689b2971c
+ 7  REVERTED    https://explorer-test.qday.info/tx/0x1bf57655e9c07a6042285209ba31d9322962f813abfaee45912d1f3edd908a11
+ 8  REVERTED    https://explorer-test.qday.info/tx/0x676671ad6ac9a9a6b6d3dd3ae0d759cfed4a871a9620ec186b7cc389d22f09bb
+ 9  CAPTURED    https://explorer-test.qday.info/tx/0x819680a7852bb0ecf8b23513fe1b2a0f0bf04a1a6cc9328f6aa744ee7335937d
+
+What each row claims
+····················
+
+ 1. Agent captures inside its caps
+    The agent captures 0.03 tUSD8: inside the 0.05 tUSD8 per-capture cap and inside the 0.07 tUSD8
+    lifetime cap. This is the only thing a mandate authorises — moving money from a hold the
+    merchant already owns, to that merchant.
+
+ 2. Over the per-capture cap
+    The agent asks for 0.10 tUSD8 against a 0.05 tUSD8 per-capture cap. The hold has far more than
+    that left, so the only reason this can fail is the cap.
+
+ 3. Over the cumulative cap
+    Each capture is inside the per-capture cap, but together they exceed the 0.07 tUSD8 lifetime
+    cap. This is the number that bounds a leaked agent key: totalCap minus spent, enforced on chain,
+    not in the agent's own software.
+
+ 4. The payer captures their own hold
+    The payer funded this hold and still cannot take money out of it. A hold is not a wallet: only
+    the merchant, or an agent the merchant mandated, can capture, and the payer is neither.
+
+ 5. Agent tries to void the hold
+    A capture mandate does not include void. An agent can move money to its merchant and nothing
+    else — it can never choose a destination, and void's destination is the payer.
+
+ 6. Agent tries captureAndClose
+    The distinctive one. A mandated agent may capture but may not close: closing returns the whole
+    un-captured remainder to the payer, so an agent capped at 0.05 tUSD8 per capture could otherwise
+    destroy a large authorization with a one-unit capture. No money would reach the agent, but the
+    merchant would lose the hold — and the blast radius would scale with the merchant's open holds
+    instead of with totalCap. To settle in full, an agent captures exactly the remainder, which
+    closes the hold without discarding anything.
+
+ 7. After the mandate expires
+    A mandate granted for 45 seconds, then waited out against the chain's own clock. There is no
+    vm.warp on a live chain, so this row is the real thing: the agent's authority ends at a
+    timestamp whether or not anyone remembers to revoke it.
+
+ 8. After revocation
+    revokeMandate takes effect in the same block, needs no cooperation from the agent, and is
+    permanent — a revoked mandate cannot be un-revoked, only replaced. This is the kill switch, and
+    it is one transaction.
+
+ 9. Fresh mandate, capture works again
+    A re-grant overwrites the mandate and resets spent to zero, so the merchant can put the agent
+    back to work without redeploying anything. Proof the eight refusals above were the rules
+    working, not the vault being broken.
+
+Accounting after the run
+························
+
+┌──────────┬────────┬───────┬────────┐
+│ account  │ before │ after │ change │
+├──────────┼────────┼───────┼────────┤
+│ vault    │   2.22 │  2.17 │  −0.05 │
+│ merchant │   1.12 │  1.17 │  +0.05 │
+│ payer    │   1.66 │  1.66 │  ±0.00 │
+│ agent    │   0.00 │  0.00 │  ±0.00 │
+└──────────┴────────┴───────┴────────┘
+
+captured by the agent  0.05 tUSD8
+agent's own balance    unchanged at 0.00 tUSD8 — a mandate moves money to the merchant, never to the agent
+solvency               2.17 held vs 2.17 owed — healthy
+books                  close: the vault is down exactly 0.05 tUSD8 and the merchant is up exactly 0.05 tUSD8
+
+Verdict
+───────
+
+9 scenarios · 2 CAPTURED · 7 REVERTED · 0 LEAKED · 0 BROKEN · 0 MISLABELED
+The advisory mirror in agent/src/mandate.ts agreed with the deployed contract on all 9 scenarios, so the client-side preview and the chain tell a user the same story.
+
+PASS — every allowed row captured, every blocked row reverted with exactly the advertised error.
+
