@@ -8,8 +8,8 @@ expiry. A merchant may delegate capture authority to an agent under an on-chain 
 bounded by a per-capture cap, a cumulative cap, a hard expiry and instant revocation.
 
 Status: Aevum testnet only (chain 44005). tUSD8 is a test token with no value. Nothing is
-deployed to any mainnet, nothing has been audited, and the vault is not yet deployed to
-Aevum either — see "Contract address and RPC". MIT licensed.
+deployed to any mainnet and nothing has been audited. The vault IS deployed and
+source-verified on Aevum testnet — see "Contract address and RPC". MIT licensed.
 
 ## Tokens and amounts
 
@@ -26,9 +26,13 @@ Aevum either — see "Contract address and RPC". MIT licensed.
 
 ## Contract address and RPC
 
-- Vault address: read `HOLD8_VAULT` from the environment, else the `vault` field of
-  `contracts/deployments/44005.json`. **Neither exists yet — the vault is not yet
-  deployed.** Do not hard-code an address; there is none to hard-code.
+- Vault address: `0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369`, deployed in block 4253874
+  and source-verified on the explorer. Prefer resolving it at runtime — read `HOLD8_VAULT`
+  from the environment, else the `vault` field of `contracts/deployments/44005.json` —
+  rather than hard-coding it, so a redeploy does not leave you reading a dead contract.
+  Seven holds are already seeded there covering every state: `Active` untouched, `Active`
+  partially captured, `Captured`, `Voided`, `Reclaimed`, `Active` captured by a mandated
+  agent, and `Active` with a revoked mandate. Ids 1 to 7.
 - RPC (HTTPS): `https://rpc-test.qday.info`. Chain id 44005. Block time ~1 s.
 - Explorer: `https://explorer-test.qday.info` (Blockscout) — `/tx/<hash>`,
   `/address/<addr>`, `/token/<addr>`.
@@ -82,14 +86,28 @@ ERC-20's own failure (insufficient balance or allowance) from `transferFrom`.
 - `capture(uint256 id, uint256 amount)` — merchant, or an agent inside its mandate. Pays
   `amount` to the hold's merchant. The hold stays `Active` while a remainder exists and
   becomes `Captured` when a capture exhausts it. Must be strictly before expiry.
-  Reverts: `HoldNotActive(id, state)`, `HoldExpired(id, expiry)`, `ZeroAmount()`,
-  `AmountTooLarge(amount)`, `CaptureExceedsRemaining(id, requested, remaining)`, and when
-  the caller is not the merchant: `NotAuthorizedToCapture(id, caller)`,
-  `MandateIsRevoked(merchant, agent)`, `MandateHasExpired(merchant, agent, expiry)`,
-  `ExceedsPerCaptureCap(requested, perCaptureCap)`, `ExceedsTotalCap(wouldSpend, totalCap)`.
-- `captureAndClose(uint256 id, uint256 amount)` — merchant or agent. Captures `amount` and
+  Reverts, in check order: `HoldNotActive(id, state)`, `HoldExpired(id, expiry)`,
+  `ZeroAmount()`, `AmountTooLarge(amount)`, then — when the caller is not the merchant —
+  `NotAuthorizedToCapture(id, caller)`, `MandateIsRevoked(merchant, agent)`,
+  `MandateHasExpired(merchant, agent, expiry)`,
+  `ExceedsPerCaptureCap(requested, perCaptureCap)`,
+  `ExceedsTotalCap(wouldSpend, totalCap)`, and only then
+  `CaptureExceedsRemaining(id, requested, remaining)`.
+  Authority is checked **before** the remaining-amount check on purpose: an unauthorized
+  caller asking for more than the hold is told they may not capture, not that the amount
+  was too large. So an agent over both its per-capture cap and the remainder sees
+  `ExceedsPerCaptureCap`, while an agent inside its cap but over the remainder sees
+  `CaptureExceedsRemaining`.
+- `captureAndClose(uint256 id, uint256 amount)` — **merchant only.** Captures `amount` and
   returns the remainder to the payer in the same transaction, closing the hold. The
-  checkout path. Same reverts as `capture`.
+  checkout path. Reverts: `HoldNotActive(id, state)`, `HoldExpired(id, expiry)`,
+  `ZeroAmount()`, `AmountTooLarge(amount)`, `AgentMayNotClose(id, caller)` for **any**
+  non-merchant caller, then `CaptureExceedsRemaining(id, requested, remaining)`.
+  Note that `AgentMayNotClose` is the only authority error reachable here: a stranger, the
+  payer and a revoked agent all get it, so `NotAuthorizedToCapture` and `MandateIsRevoked`
+  are unreachable through this entrypoint. An agent that must settle a hold in full calls
+  `capture` with exactly `remaining(id)`, which closes the hold without discarding
+  anything.
 - `void(uint256 id)` — merchant only. Returns the whole remainder to the payer and closes
   the hold. Allowed before **and** after expiry: the destination is the payer either way.
   Reverts: `HoldNotActive(id, state)`, `NotMerchant(id, caller)`.
@@ -127,7 +145,7 @@ capture that exhausts the hold or by `captureAndClose`; `Active -> Voided` by `v
 
 ## Errors
 
-21 named errors, no revert strings. The error **name** is the user-facing message: the
+22 named errors, no revert strings. The error **name** is the user-facing message: the
 frontend de-camel-cases it (`humanizeTxError` in `@aevum/sdk`), so `HoldExpired` renders as
 "Hold expired." and raw hex never reaches a user.
 
@@ -137,30 +155,54 @@ Argument validation: `ZeroAmount()`, `ZeroAddress()`, `MerchantIsPayer()`,
 `HoldNotActive(uint256,uint8)`, `HoldExpired(uint256,uint64)`,
 `HoldNotYetExpired(uint256,uint64)`, `CaptureExceedsRemaining(uint256,uint128,uint128)`.
 Authority: `NotPayer(uint256,address)`, `NotMerchant(uint256,address)`,
-`NotAuthorizedToCapture(uint256,address)`, `NoMandate(address,address)`. Mandate limits:
+`NotAuthorizedToCapture(uint256,address)`, `NoMandate(address,address)`,
+`AgentMayNotClose(uint256,address)` — `captureAndClose` is merchant-only, because closing
+a hold discards the merchant's remaining authorization; a mandated agent that needs to
+settle in full captures the exact remainder with `capture`, which closes the hold without
+discarding anything. Mandate limits:
 `MandateIsRevoked(address,address)`, `MandateHasExpired(address,address,uint64)`,
 `ExceedsPerCaptureCap(uint128,uint128)`, `ExceedsTotalCap(uint128,uint128)`. Token
 behaviour: `NoTokensReceived()`.
 
 Events, for log-based indexing: `HoldAuthorized(id, payer, merchant, amount, expiry)`,
 `AuthorizationIncreased(id, extra, newAmount)`, `HoldVoided(id, payer, returned)`,
+`RemainderReleased(id, payer, amount)`,
 `HoldCaptured(id, merchant, by, amount, totalCaptured, isAgent, closed)`,
 `HoldReclaimed(id, payer, by, returned)`, `MandateRevoked(merchant, agent, spentAtRevocation)`,
 `MandateGranted(merchant, agent, perCaptureCap, totalCap, expiry)`.
 
+There are exactly three release paths and one event each, so log counts reconcile with
+`stats()`: `void` emits `HoldVoided`, `reclaim` emits `HoldReclaimed`, and the remainder
+returned by `captureAndClose` emits `RemainderReleased` — **not** `HoldVoided`, because
+that hold ends in `Captured` and `stats().holdsVoided` is not incremented for it. Counting
+`HoldVoided` logs to measure voids is correct; counting them to measure returned value is
+not — use `totalReturned`.
+
 ## API
 
-There is no HTTP API yet. A health endpoint at `/api/health`, and this file served at
-`/llms.txt`, are planned for the Next.js app in `app/`; neither is implemented and the app
-is not deployed. Until then the contract **is** the API: `eth_call` every view above
-against `https://rpc-test.qday.info`, with the ABI that `forge build` writes to
-`contracts/out/PreAuthVault.sol/PreAuthVault.json`.
+There is no hosted HTTP API yet. A health endpoint at `/api/health` is implemented in the
+Next.js app in `app/` (it probes the RPC and asserts both the chain id and that the token
+reports 6 decimals), but the app is not deployed, so there is no URL to call. Until there
+is, the contract **is** the API: `eth_call` every view above against
+`https://rpc-test.qday.info`, with the ABI that `forge build` writes to
+`contracts/out/PreAuthVault.sol/PreAuthVault.json`, or the hand-maintained `hold8Abi`
+exported by `@aevum/sdk` (checked against the compiled artifact by a test, so it cannot
+drift).
+
+Two RPC constraints that will bite an agent reading logs. `eth_subscribe` does not exist
+here — `{"code":-32000,"message":"notifications not supported"}` — but server-side filters
+(`eth_newFilter`, `eth_getFilterChanges`) do work. And `eth_getLogs` caps the range at
+`toBlock - fromBlock <= 1000`; exceeding it returns
+`{"code":-32000,"message":"block range too large, max range: 1000"}`. Worse, **omitting
+the bounds entirely returns an empty result array with no error**, so a malformed query is
+indistinguishable from "nothing happened". Always pass both bounds. At ~1 s blocks, 1000
+blocks is about 18 minutes of history per request.
 
 ## Layout
 
 - `contracts/src/PreAuthVault.sol` — the implementation. No owner, no pause, no upgrade.
   `contracts/src/interfaces/IPreAuthVault.sol` — the interface alone (18 functions,
-  7 events, 21 errors, fully documented); integrate against this.
+  8 events, 22 errors, fully documented); integrate against this.
   `contracts/src/AevumConstants.sol` — chain id, tUSD8 address and decimals.
 - `contracts/test/` — scenario tests. `forge test -vv` prints each flow in plain English.
 - `packages/aevum-sdk/` — MIT TypeScript SDK: chain definition, `tusd8()`/`formatTusd8()`,
