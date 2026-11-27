@@ -1,0 +1,13 @@
+# Normalise text in the index. Git already stores LF; this makes it explicit
+# so a differently-configured clone cannot flip it.
+* text=auto
+
+# `forge fmt --check` treats CRLF as a formatting violation, so a Windows
+# checkout with core.autocrlf=true fails CI on files nobody touched. Force LF
+# in the working tree for everything Foundry reads or writes.
+*.sol   text eol=lf
+*.toml  text eol=lf
+foundry.lock text eol=lf
+
+# Lockfiles are generated; keep them out of diffs and out of language stats.
+pnpm-lock.yaml -diff linguist-generated
