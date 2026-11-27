@@ -27,8 +27,14 @@ library AevumConstants {
     /// @param whole Whole units of tUSD8 (e.g. 12 for $12.34).
     /// @param cents Hundredths of a unit, 0-99 (e.g. 34 for $12.34).
     /// @return Base-unit amount suitable for ERC-20 calls.
+    /// @dev The cents term multiplies before it divides. `ONE_TUSD8 / 100` is exact
+    ///      (10^6 / 100 = 10^4) so both orderings give the same answer here, but
+    ///      dividing first is the shape static analysis flags as precision loss —
+    ///      and it would genuinely be, for any token whose decimals fell below 2.
+    ///      Writing it in the safe order costs nothing and removes a finding a
+    ///      reviewer would otherwise have to re-derive as a false positive.
     function toUnits(uint256 whole, uint256 cents) internal pure returns (uint256) {
         if (cents > 99) revert CentsOutOfRange(cents);
-        return whole * ONE_TUSD8 + cents * (ONE_TUSD8 / 100);
+        return whole * ONE_TUSD8 + (cents * ONE_TUSD8) / 100;
     }
 }
