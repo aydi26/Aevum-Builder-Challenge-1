@@ -4,58 +4,353 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Least privilege. Nothing in this workflow writes to the repository, publishes
+# a package, or comments on an issue — so the whole workflow is read-only and
+# every job re-states the narrowest set it actually needs.
+permissions:
+  contents: read
+
+env:
+  # The toolchain action can resolve to a nightly; the nag line would otherwise
+  # land in the middle of every captured table.
+  FOUNDRY_DISABLE_NIGHTLY_WARNING: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+  # CI has no .env and no secrets. foundry.toml references ${AEVUM_RPC_URL} and
+  # ${VERIFIER_*} under [rpc_endpoints]/[etherscan]; Foundry only resolves those
+  # when a command actually needs an RPC or a verifier, so build/test/coverage
+  # all run fine with them unset. Do not add placeholders here — an accidental
+  # broadcast against a bogus RPC is worse than a clear "unset" failure.
+
 jobs:
+  # ---------------------------------------------------------------------------
+  # Hard gate. A tracked .env would leak a testnet key and is disqualifying
+  # under the challenge rules; a missing/non-MIT LICENSE fails deliverable 1.1.
+  # Both are cheap to check and must never be allowed to merge.
+  # ---------------------------------------------------------------------------
+  hygiene:
+    name: Repo hygiene
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout — clones the repo at the triggering ref.
+      - uses: actions/checkout@v7
+
+      - name: LICENSE exists and is MIT
+        run: |
+          set -euo pipefail
+          if [ ! -f LICENSE ]; then
+            echo "::error file=LICENSE::LICENSE is missing. The challenge requires an MIT-licensed public repo."
+            exit 1
+          fi
+          if ! grep -q '^MIT License' LICENSE; then
+            echo "::error file=LICENSE::LICENSE does not start with 'MIT License'."
+            exit 1
+          fi
+          if ! grep -q 'THE SOFTWARE IS PROVIDED "AS IS"' LICENSE; then
+            echo "::error file=LICENSE::LICENSE is missing the MIT warranty disclaimer — it is not the MIT text."
+            exit 1
+          fi
+          if ! grep -q '"license": "MIT"' package.json; then
+            echo "::error file=package.json::package.json does not declare \"license\": \"MIT\"."
+            exit 1
+          fi
+          echo "LICENSE is MIT and package.json agrees."
+
+      - name: .env is not tracked by git
+        run: |
+          set -euo pipefail
+          # The canonical check: this MUST fail. If git can match .env in the
+          # index, a secret file is in the repo history.
+          if git ls-files --error-unmatch .env >/dev/null 2>&1; then
+            echo "::error file=.env::.env is tracked by git. Secrets must never be committed — remove it from the index and rotate every key it contained."
+            exit 1
+          fi
+          # Same for any other dotenv variant; .env.example is the only one allowed.
+          leaked=$(git ls-files -- '.env' '.env.*' '*/.env' '*/.env.*' | grep -vx '.env.example' || true)
+          if [ -n "$leaked" ]; then
+            echo "::error::Tracked dotenv files other than .env.example: $leaked"
+            exit 1
+          fi
+          # Belt and braces: a filled-in private key anywhere in tracked files.
+          if git grep -nIE '(PRIVATE_KEY|MNEMONIC)[[:space:]]*=[[:space:]]*(0x)?[0-9a-fA-F]{64}' -- . >/dev/null 2>&1; then
+            echo "::error::A 32-byte private key literal is present in a tracked file."
+            git grep -nIE '(PRIVATE_KEY|MNEMONIC)[[:space:]]*=[[:space:]]*(0x)?[0-9a-fA-F]{64}' -- . || true
+            exit 1
+          fi
+          echo "No dotenv file and no private-key literal is tracked."
+
+      - name: .gitignore still covers secrets
+        run: |
+          set -euo pipefail
+          # Representative paths, not patterns: check-ignore takes pathnames.
+          for path in .env .env.local deployer.key keystore/anything; do
+            if ! git check-ignore -q "$path"; then
+              echo "::error file=.gitignore::'$path' is no longer ignored."
+              exit 1
+            fi
+          done
+          echo ".gitignore still covers dotenv files, *.key and keystore/."
+
+  # ---------------------------------------------------------------------------
+  # Contracts: format, build (+ size table), test, gas.
+  # Coverage lives in its own job because `forge coverage` recompiles with the
+  # optimizer disabled and would poison the cached contracts/out artifacts.
+  # ---------------------------------------------------------------------------
   contracts:
     name: Contracts (forge)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout — lib/forge-std is a git submodule, so a plain
+      # checkout leaves forge-std/src missing and nothing compiles.
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: pnpm
+      # ./.github/actions/setup-pnpm — Node 24, the pinned pnpm, the pnpm
+      # store cache, and `pnpm install --frozen-lockfile`. Installing before
+      # any forge command is mandatory: OpenZeppelin is resolved from
+      # node_modules through the foundry.toml remapping.
+      - uses: ./.github/actions/setup-pnpm
 
-      # OpenZeppelin is resolved from node_modules via the foundry.toml
-      # remapping, so dependencies must be installed before forge build.
-      - run: pnpm install --frozen-lockfile
-
+      # foundry-rs/foundry-toolchain — installs forge/cast/anvil.
       - uses: foundry-rs/foundry-toolchain@v1
         with:
           version: stable
+
+      # actions/cache — reuses solc artifacts across runs. Keyed on every
+      # Solidity source plus foundry.toml, because a compiler-settings change
+      # invalidates the artifacts just as surely as a source change does.
+      - name: Cache Foundry artifacts
+        uses: actions/cache@v6
+        with:
+          path: |
+            contracts/out
+            contracts/cache
+          key: foundry-${{ runner.os }}-${{ hashFiles('contracts/**', 'foundry.toml') }}
+          restore-keys: |
+            foundry-${{ runner.os }}-
 
       - name: Format check
         run: forge fmt --check
 
       - name: Build
-        run: forge build --sizes
+        run: |
+          set -euo pipefail
+          forge build --sizes | tee "$RUNNER_TEMP/sizes.log"
+          table=$(awk '/^[^ ]*-----/{f=1} f' "$RUNNER_TEMP/sizes.log")
+          [ -n "$table" ] || table=$(cat "$RUNNER_TEMP/sizes.log")
+          {
+            echo '## Contract sizes'
+            echo
+            echo 'EIP-170 caps deployed runtime bytecode at **24,576 B** and EIP-3860 caps'
+            echo 'initcode at **49,152 B**. The margin columns are the headroom left.'
+            echo
+            echo '```'
+            echo "$table"
+            echo '```'
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Test
         run: forge test -vvv
         env:
+          # [profile.ci] raises fuzz.runs to 1024 (see foundry.toml).
           FOUNDRY_PROFILE: ci
 
-  typescript:
-    name: TypeScript
+      - name: Gas report
+        run: |
+          set -euo pipefail
+          # Default profile on purpose: 256 fuzz runs give stable, quick gas
+          # numbers, and the ci profile's verbosity would bury the tables.
+          # .gas-snapshot.tmp is gitignored, so this never dirties the tree.
+          forge snapshot --snap contracts/.gas-snapshot.tmp \
+            > "$RUNNER_TEMP/snapshot.log" 2>&1 || true
+          forge test --gas-report > "$RUNNER_TEMP/gas.log" 2>&1 || true
+          cat "$RUNNER_TEMP/gas.log"
+          table=$(awk '/^[^ ]*-----/{f=1} f' "$RUNNER_TEMP/gas.log")
+          [ -n "$table" ] || table='(no gas report produced)'
+          {
+            echo '## Gas'
+            echo
+            echo '<details><summary>Per-function gas report</summary>'
+            echo
+            echo '```'
+            echo "$table"
+            echo '```'
+            echo
+            echo '</details>'
+            echo
+            echo '<details><summary>Per-test gas snapshot</summary>'
+            echo
+            echo '```'
+            awk 1 contracts/.gas-snapshot.tmp 2>/dev/null || echo '(no snapshot produced)'
+            echo '```'
+            echo
+            echo '</details>'
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # Coverage: reported, never enforced (yet). Once Hold8 lands, turn the
+  # threshold on — but a red build over a coverage percentage during the build
+  # window costs more than it buys.
+  # ---------------------------------------------------------------------------
+  coverage:
+    name: Coverage (forge)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      # actions/checkout — submodules again for forge-std.
+      - uses: actions/checkout@v7
         with:
-          version: 11
-      - uses: actions/setup-node@v4
+          submodules: recursive
+      # ./.github/actions/setup-pnpm — Node 24, the pinned pnpm, the pnpm
+      # store cache, and `pnpm install --frozen-lockfile`. Installing before
+      # any forge command is mandatory: OpenZeppelin is resolved from
+      # node_modules through the foundry.toml remapping.
+      - uses: ./.github/actions/setup-pnpm
+      # foundry-rs/foundry-toolchain — installs forge.
+      - uses: foundry-rs/foundry-toolchain@v1
         with:
-          node-version: 20
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          version: stable
+
+      # actions/cache — separate key namespace from the `contracts` job:
+      # coverage builds with the optimizer off, so the two artifact sets are
+      # not interchangeable.
+      - name: Cache Foundry artifacts (coverage)
+        uses: actions/cache@v6
+        with:
+          path: |
+            contracts/out
+            contracts/cache
+          key: foundry-coverage-${{ runner.os }}-${{ hashFiles('contracts/**', 'foundry.toml') }}
+          restore-keys: |
+            foundry-coverage-${{ runner.os }}-
+
+      - name: Coverage summary
+        run: |
+          # `set +e` is load-bearing: GitHub runs `run:` as `bash -e {0}`, so
+          # without it a failing `forge coverage` kills the step before `rc` is
+          # captured — and the whole point of this step is to report rather
+          # than fail.
+          set +e
+          set -uo pipefail
+          # Tests and deploy scripts are excluded from the report: they are the
+          # instrument, not the thing being measured.
+          forge coverage \
+            --report summary \
+            --no-match-coverage 'contracts/(test|script)' \
+            > "$RUNNER_TEMP/coverage.log" 2>&1
+          rc=$?
+          cat "$RUNNER_TEMP/coverage.log"
+          table=$(awk '/^[^ ]*-----/{f=1} f' "$RUNNER_TEMP/coverage.log")
+          {
+            echo '## Coverage'
+            echo
+            echo 'Report only — no threshold is enforced. `contracts/test` and'
+            echo '`contracts/script` are excluded.'
+            echo
+            if [ "$rc" -ne 0 ] || [ -z "$table" ]; then
+              echo '> :warning: `forge coverage` did not produce a summary table.'
+              echo '> A likely cause is a "stack too deep" error, which `--ir-minimum` works around.'
+              echo
+              echo '```'
+              tail -n 40 "$RUNNER_TEMP/coverage.log"
+              echo '```'
+            else
+              echo '```'
+              echo "$table"
+              echo '```'
+            fi
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            echo "::warning::forge coverage exited $rc — reported, not enforced."
+          fi
+          exit 0
+
+  # ---------------------------------------------------------------------------
+  typescript:
+    name: TypeScript (typecheck)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout — no submodules needed, this job never runs forge.
+      - uses: actions/checkout@v7
+      # ./.github/actions/setup-pnpm — Node 24, the pinned pnpm, the pnpm
+      # store cache, and `pnpm install --frozen-lockfile`.
+      - uses: ./.github/actions/setup-pnpm
+
+      # app/ typechecks against @aevum/sdk's *emitted* .d.ts, not its sources,
+      # so the SDK has to be built first. Without this, `pnpm -r typecheck`
+      # fails with "Cannot find module '@aevum/sdk' or its corresponding type
+      # declarations" — and only in CI, because a dev machine still has a dist/
+      # left over from the last `pnpm dev`.
+      - name: Build @aevum/sdk (emits the .d.ts app/ typechecks against)
+        run: pnpm --filter @aevum/sdk build
+
       - run: pnpm -r --if-present typecheck
+
+  # ---------------------------------------------------------------------------
+  # The demo is a Next.js app. A `next build` that only breaks on the day is a
+  # dead demo, so this job is never skipped and never allowed to fail.
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build (SDK + Next.js)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      # next build inlines NEXT_PUBLIC_* at compile time. CI has no .env, so
+      # these are the public testnet values from .env.example. They exist to
+      # make the build deterministic — nothing here is a secret and nothing
+      # here is used to talk to the chain during the build.
+      NEXT_PUBLIC_AEVUM_CHAIN_ID: "44005"
+      NEXT_PUBLIC_AEVUM_RPC_URL: https://rpc-test.qday.info
+      NEXT_PUBLIC_AEVUM_EXPLORER_URL: https://explorer-test.qday.info
+      NEXT_PUBLIC_TUSD8_ADDRESS: "0x456569838f1d43009A91ebA4263147Afd7233483"
+      # The real deployed vault, from contracts/deployments/44005.json. This was
+      # the zero address until the vault existed, which app/src/lib/env.ts
+      # correctly rejects: "a zero or wrong vault address sends holds into a
+      # contract that cannot release them". The validator was right and the
+      # placeholder was wrong, so the placeholder is gone rather than the check.
+      NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS: "0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369"
+      # Reown/WalletConnect project id. Injected wallets work without a real
+      # one; the QR modal does not. 32 zeroes keeps the bundle shape identical.
+      NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: "00000000000000000000000000000000"
+    steps:
+      # actions/checkout — no submodules needed, this job never runs forge.
+      - uses: actions/checkout@v7
+      # ./.github/actions/setup-pnpm — Node 24, the pinned pnpm, the pnpm
+      # store cache, and `pnpm install --frozen-lockfile`.
+      - uses: ./.github/actions/setup-pnpm
+
+      # actions/cache — Next.js's own incremental build cache. Keyed on the
+      # lockfile plus the app sources; a restore-key hit still helps because
+      # Next revalidates per-module.
+      - name: Cache Next.js build cache
+        uses: actions/cache@v6
+        with:
+          path: app/.next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('app/**/*.ts', 'app/**/*.tsx', 'app/**/*.mjs', 'app/**/*.css') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+            nextjs-${{ runner.os }}-
+
+      # The app imports @aevum/sdk's compiled dist, so the SDK builds first.
+      - name: Build @aevum/sdk
+        run: pnpm --filter @aevum/sdk build
+
+      - name: Build @aevum/app (next build)
+        run: pnpm --filter @aevum/app build

@@ -23,6 +23,10 @@ contracts/out/
 contracts/cache/
 contracts/broadcast/*/dry-run/
 contracts/.gas-snapshot.tmp
+# Fuzz/invariant counterexample replay cache. Foundry resolves these relative to
+# the Foundry root (here, the repo root) and not to `cache_path`, so they land
+# outside contracts/cache/. Local replay state, never shared.
+cache/
 
 # --- build artifacts ---
 dist/
