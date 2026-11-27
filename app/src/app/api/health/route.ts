@@ -160,13 +160,13 @@ export async function GET(): Promise<Response> {
    * The vault the app will actually use, not just the one the environment
    * names.
    *
-   * `src/lib/contracts.ts` resolves the address from the environment and then
-   * from `contracts/deployments/44005.json`, so a clean clone with no `.env`
-   * still reads the live vault. Reporting `null` here because one
-   * `NEXT_PUBLIC_*` variable is unset would be a false negative: a reviewer
-   * curling this endpoint would be told authorize/capture is unavailable while
-   * the app was happily rendering holds. A *malformed* override is the opposite
-   * case and stays a failure — see the note in `contracts.ts`.
+   * `src/lib/contracts.ts` resolves the address from the environment, then from
+   * `contracts/deployments/44005.json`, then from `@aevum/sdk`, so a clean
+   * clone with no `.env` still reads the live vault. Reporting `null` here
+   * because one `NEXT_PUBLIC_*` variable is unset would be a false negative: a
+   * reviewer curling this endpoint would be told authorize/capture is
+   * unavailable while the app was happily rendering holds. A *malformed*
+   * override is the opposite case and stays a failure — see `contracts.ts`.
    */
   const softWarnings = [...warnings];
   if (VAULT_OVERRIDE_INVALID) {
@@ -179,7 +179,7 @@ export async function GET(): Promise<Response> {
     );
   } else if (!env.vaultAddress) {
     softWarnings.push(
-      `PreAuthVault resolved from contracts/deployments/44005.json (${VAULT_ADDRESS}); ` +
+      `PreAuthVault resolved from the committed deployment registry (${VAULT_ADDRESS}); ` +
         "set NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS to pin it explicitly",
     );
   }
@@ -221,7 +221,7 @@ export async function GET(): Promise<Response> {
       // pinned deploy from one reading the committed registry.
       preAuthVault: VAULT_ADDRESS,
       preAuthVaultSource:
-        VAULT_ADDRESS === null ? null : env.vaultAddress ? "environment" : "deployments-registry",
+        VAULT_ADDRESS === null ? null : env.vaultAddress ? "environment" : "deployment-registry",
     },
   } as const;
 
