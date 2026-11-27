@@ -39,3 +39,6 @@ Thumbs.db
 # --- scratch ---
 tmp/
 scratch/
+
+# Agent worktrees and local tooling state.
+.claude/
