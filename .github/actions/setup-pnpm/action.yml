@@ -1,8 +1,8 @@
 name: Set up Node and pnpm
 description: >
-  Installs Node 20 plus the pnpm pinned in package.json#packageManager, caches
-  the pnpm content-addressable store, and installs the workspace. Five jobs
-  need exactly this, so it lives in one place.
+  Installs Node plus the pnpm pinned in package.json#packageManager, caches the
+  pnpm content-addressable store, and installs the workspace. Five jobs need
+  exactly this, so it lives in one place.
 
 inputs:
   install:
@@ -13,12 +13,22 @@ inputs:
 runs:
   using: composite
   steps:
-    # actions/setup-node — Node 20, the floor declared in package.json#engines.
+    # actions/setup-node — Node 24.
+    #
+    # Not 20, even though package.json#engines says ">=20". pnpm 11 imports
+    # `node:sqlite` and declares engines.node ">=22.13", so on Node 20 it dies
+    # before doing anything:
+    #
+    #   Error [ERR_UNKNOWN_BUILTIN_MODULE]: No such built-in module: node:sqlite
+    #
+    # 24 is also what the project is developed on. engines.node in package.json
+    # understates the real floor and should be raised to >=22.13.
+    #
     # No `cache: pnpm` here: that resolves the store path by shelling out to
     # pnpm, which does not exist on PATH yet. The store is cached below.
     - uses: actions/setup-node@v7
       with:
-        node-version: 20
+        node-version: 24
 
     # corepack ships with Node and provisions the exact pnpm named in
     # package.json#packageManager.
@@ -51,7 +61,11 @@ runs:
         echo "path=$(pnpm store path | tail -n 1)" >> "$GITHUB_OUTPUT"
 
     # actions/cache — pnpm's content-addressable store, keyed on the lockfile.
-    - uses: actions/cache@v6
+    # Guarded: `actions/cache` hard-errors on an empty `path`, which would turn
+    # a pnpm that failed to start into a confusing "Input required" error
+    # instead of the real one.
+    - if: steps.store.outputs.path != ''
+      uses: actions/cache@v6
       with:
         path: ${{ steps.store.outputs.path }}
         key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}

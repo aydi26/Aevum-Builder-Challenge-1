@@ -115,7 +115,7 @@ jobs:
         with:
           submodules: recursive
 
-      # ./.github/actions/setup-pnpm — Node 20, the pinned pnpm, the pnpm
+      # ./.github/actions/setup-pnpm — Node 24, the pinned pnpm, the pnpm
       # store cache, and `pnpm install --frozen-lockfile`. Installing before
       # any forge command is mandatory: OpenZeppelin is resolved from
       # node_modules through the foundry.toml remapping.
@@ -214,7 +214,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: recursive
-      # ./.github/actions/setup-pnpm — Node 20, the pinned pnpm, the pnpm
+      # ./.github/actions/setup-pnpm — Node 24, the pinned pnpm, the pnpm
       # store cache, and `pnpm install --frozen-lockfile`. Installing before
       # any forge command is mandatory: OpenZeppelin is resolved from
       # node_modules through the foundry.toml remapping.
@@ -283,7 +283,7 @@ jobs:
     steps:
       # actions/checkout — no submodules needed, this job never runs forge.
       - uses: actions/checkout@v7
-      # ./.github/actions/setup-pnpm — Node 20, the pinned pnpm, the pnpm
+      # ./.github/actions/setup-pnpm — Node 24, the pinned pnpm, the pnpm
       # store cache, and `pnpm install --frozen-lockfile`.
       - uses: ./.github/actions/setup-pnpm
       - run: pnpm -r --if-present typecheck
@@ -314,7 +314,7 @@ jobs:
     steps:
       # actions/checkout — no submodules needed, this job never runs forge.
       - uses: actions/checkout@v7
-      # ./.github/actions/setup-pnpm — Node 20, the pinned pnpm, the pnpm
+      # ./.github/actions/setup-pnpm — Node 24, the pinned pnpm, the pnpm
       # store cache, and `pnpm install --frozen-lockfile`.
       - uses: ./.github/actions/setup-pnpm
 
