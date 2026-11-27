@@ -8,17 +8,17 @@
 
 ## 1. Technical deliverables
 
-- [ ] **Public GitHub repo**, clean and readable, MIT licensed (`LICENSE` ✅)
-- [ ] **Aevum integration evidence** — deployed contract addresses + explorer links in README
-- [ ] **Live deployment** — one of: hosted demo URL, or packaged Docker image, or runnable script
-- [ ] All code written **inside the build window** (16 Nov – 11 Dec). Git history is the proof — commit early and often.
-- [ ] Testnet only, test tokens only
-- [ ] No malicious code, no attacks on the platform or other participants
+- [ ] **Public GitHub repo** — ⚠️ **the repository is still PRIVATE.** MIT licence present and now detected by GitHub (`LICENSE` ✅). Flipping visibility is the one blocking item left and is the owner's call.
+- [x] **Aevum integration evidence** — vault deployed and source-verified; address, deploy tx and seven seeded holds in `README.md` -> "Testnet deployment"; all 17 transactions in `docs/DEMO-SCRIPT.md`, each checked with `cast receipt` before being written down
+- [x] **Live deployment** — satisfied by the runnable-script option: `forge test -vv`, the keyless `cast call` commands in the README, and `contracts/script/{Deploy,SeedDemo,SweepExpired}.s.sol`. A **hosted URL is still missing**; `docs/DEPLOY-VERCEL.md` is the checklist for one
+- [x] All code written **inside the build window** (16 Nov – 11 Dec). Git history is the proof, in small real increments rather than one squashed drop.
+- [x] Testnet only, test tokens only — chain 44005 throughout; nothing points at any mainnet, and `Deploy.s.sol` refuses to broadcast if the chain id is not 44005
+- [x] No malicious code, no attacks on the platform or other participants
 
 ## 2. Documentation & presentation
 
 - [x] README with: problem → prior art → runnable steps → how it works → limitations → roadmap (`README.md` ✅)
-- [x] Env var spec (`.env.example` ✅) and testnet addresses table (addresses pending deployment)
+- [x] Env var spec (`.env.example` ✅) and testnet addresses table (`docs/DEPLOYMENTS.md` ✅ — real addresses, not placeholders)
 - [x] Step-by-step reproduction instructions that actually work on a clean machine — `README.md` → "Try it", starting with the step that needs no keys
 - [x] Integration depth doc: how each QDay/Aevum technology is used, API examples, known constraints, roadmap (`docs/AEVUM.md` ✅, `README.md` → "Aevum features used" ✅)
 - [x] Machine-readable description so an agent can use the contract from one file (`llms.txt` ✅ — includes the full per-method revert matrix)
