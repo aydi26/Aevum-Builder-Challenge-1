@@ -18,6 +18,12 @@ export {
 export {TUSD8, erc20Abi, formatTusd8, labelTusd8, tusd8} from "./tokens.js";
 
 export {
+  AEVUM_DEPLOYMENTS,
+  PREAUTH_VAULT,
+  resolveVaultAddress,
+} from "./deployments.js";
+
+export {
   DEFAULT_POLLING_INTERVAL,
   ReceiptTimeoutError,
   createAevumPublicClient,
