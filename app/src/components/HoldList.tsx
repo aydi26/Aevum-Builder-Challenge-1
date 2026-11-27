@@ -1,10 +1,9 @@
 "use client";
 
-import {HoldState, isExpired} from "@aevum/sdk";
+import {HoldState, humanizeReadError, isExpired} from "@aevum/sdk";
 import {useMemo, useState, type ReactNode} from "react";
 
 import type {IdentifiedHold} from "@/lib/queries";
-import {humanizeReadError} from "@/lib/readError";
 
 import {HoldCard} from "./HoldCard";
 import {Card, EmptyState, ReadErrorNote, Shimmer} from "./ui";
