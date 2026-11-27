@@ -11,7 +11,7 @@ Built for [Aevum Builder Challenge #1](https://qday.io/builder-challenge). Testn
 - **240 tests pass, and 9 of them are readable prose.** `forge test -vv` prints the money as money — `hotel captured 140.00, alice got 60.00 back, her balance is 860.00` — and one test prints an aligned ALLOWED/BLOCKED table of every mandate boundary. Quoted verbatim under [Try it](#1-the-contract-in-scenario-tests). Coverage is **100% of lines, statements, branches and functions** on the vault.
 - **Nine mandate boundaries enforced on the live chain, seven of them as real reverted transactions** with the named error each advertised and a hash you can open. A row that reverts with the *wrong* error fails the run, so "blocked" means blocked for the advertised reason rather than blocked by something. Run it with `pnpm demo:mandate`; the committed output is in [`proof/mandate/`](./proof/mandate/).
 - **14 stateful invariants, proven by deliberately breaking the contract.** Seven bugs were injected one at a time — a skipped `totalHeld` decrement, a dropped cap check, a `reclaim` paying the caller instead of the payer — and each was caught, with the failing assertion recorded. A suite that has never failed is not evidence; this one has, on demand.
-- **22 named reverts across 20 external functions, all published.** Every rejection has its own error with its own arguments, so a UI can say *which* rule stopped a capture rather than that something did. The full matrix is in [`llms.txt`](./llms.txt) and [`docs/SPEC-PREAUTH.md`](./docs/SPEC-PREAUTH.md).
+- **22 named reverts across 20 external functions, every one published.** Every rejection has its own error with its own arguments, so a UI can say *which* rule stopped a capture rather than that something did. The full matrix is in [`llms.txt`](./llms.txt) and [`docs/SPEC-PREAUTH.md`](./docs/SPEC-PREAUTH.md). The compiled ABI reports 24: the extra two are `SafeERC20FailedOperation` and `ReentrancyGuardReentrantCall`, inherited from OpenZeppelin, and the SDK humanizes those too.
 - **Zero admin functions over funds.** No owner, no pause, no upgrade path, no sweep, in 8,974 bytes of runtime code (`forge build --sizes`). Money can only ever reach a hold's recorded `payer` or `merchant`. Not even the deployer is a third destination.
 - **A hold cannot be captured at or after its expiry**, and `reclaim` after expiry is **permissionless** — so a payer who lost their key is still made whole by any third party willing to pay the gas. `MAX_HOLD_DURATION` is 30 days; there is no indefinite lock.
 - **The chain facts are asserted, not quoted.** `pnpm check:network` reads chain `44005`, `tUSD8.decimals() == 6` and a live supply of 3,227,400.00 tUSD8 off the node and exits non-zero if any of it has changed. Verified again on 27 Nov 2026.
@@ -53,12 +53,15 @@ And within this challenge specifically: a scan of the identifiable Challenge #1 
 
 ## Try it
 
-Requires **Node ≥ 20**, **pnpm**, and [**Foundry**](https://getfoundry.sh). Clone with `--recurse-submodules` (`forge-std` is a submodule), and run `pnpm install` before any `forge` command — the OpenZeppelin remapping resolves out of `node_modules`.
+Requires **Node ≥ 22.13**, **pnpm**, and [**Foundry**](https://getfoundry.sh). Node 20 LTS is not enough: pnpm 11 imports `node:sqlite`, which arrived in 22.5, and `pnpm install` fails before anything else runs.
 
 ```bash
 git clone --recurse-submodules <this-repo> && cd Aevum-Builder-Challenge-1
 pnpm install
+pnpm --filter @aevum/sdk build
 ```
+
+Three commands, and each earns its place. `--recurse-submodules` because `forge-std` is a submodule. `pnpm install` before any `forge` command, because the OpenZeppelin remapping resolves out of `node_modules`. And the SDK build because the agent, the MCP server and the workspace typecheck all import `@aevum/sdk` from its compiled `dist/` — without it they fail with `ERR_MODULE_NOT_FOUND`, and the typecheck failure in particular masquerades as a real type error in `agent/src/worker.ts`. It takes about 16 seconds. (Steps 4 and 6 below run it for you; steps 2 and 3, and `pnpm typecheck`, do not.)
 
 ### 1. The contract, in scenario tests
 
@@ -298,7 +301,7 @@ were created to cover every state the UI can render, one each:
 
 | Hold | State | Amount |
 |---|---|---|
-| #1 | `Active`, untouched | 1.20 tUSD8 |
+| #1 | `Active`, and the agent demo's subject | 1.20 tUSD8 authorized |
 | #2 | `Active`, partially captured | 0.40 of 0.95 |
 | #3 | `Captured` | 0.39 of 0.49 |
 | #4 | `Voided` | 0.75 returned |
