@@ -1,6 +1,14 @@
-import {BaseError, ContractFunctionRevertedError, UserRejectedRequestError} from "viem";
+import {
+  BaseError,
+  ContractFunctionRevertedError,
+  UserRejectedRequestError,
+  type Address,
+} from "viem";
 import {AEVUM_FAUCET_URL} from "./chain.js";
 import {ReceiptTimeoutError} from "./client.js";
+import {explainHoldNotActive, formatExpiry} from "./hold8.js";
+import {labelTusd8} from "./tokens.js";
+import {shortenHex} from "./explorer.js";
 
 export type FriendlyError = {
   /** One short sentence a non-crypto user can act on. */
@@ -17,10 +25,34 @@ export type FriendlyError = {
     | "wrong_network"
     | "pending_unknown"
     | "network"
-    | "unknown";
+    | "unknown"
+    // Hold8 vault reverts. One bucket per rule that can stop an action, so a
+    // dashboard can tell "merchants keep over-capturing" from "agents keep
+    // hitting their cap" — two very different product problems.
+    | "invalid_amount"
+    | "invalid_address"
+    | "invalid_expiry"
+    | "invalid_mandate"
+    | "hold_not_active"
+    | "hold_expired"
+    | "hold_not_yet_expired"
+    | "not_payer"
+    | "not_merchant"
+    | "not_authorized_to_capture"
+    | "agent_may_not_close"
+    | "capture_exceeds_remaining"
+    | "no_mandate"
+    | "mandate_revoked"
+    | "mandate_expired"
+    | "mandate_cap_exceeded"
+    | "token_transfer_failed"
+    | "reentrancy";
   /** The raw thing, kept for the "details" disclosure — never the headline. */
   raw: string;
 };
+
+/** A {@link FriendlyError} before the raw text is attached. */
+export type FriendlyRevert = Omit<FriendlyError, "raw">;
 
 /**
  * Turn a viem/RPC error into something a first-time user can read.
@@ -29,6 +61,12 @@ export type FriendlyError = {
  * failure mode of an EVM dapp is to paste a 400-character hex blob into a red
  * toast. This is the single highest-leverage UX fix in the whole app, so it
  * lives in the SDK rather than in one component.
+ *
+ * Decoded vault reverts are resolved before the generic text-matching branches,
+ * because a named custom error with its arguments is always more specific than
+ * a regex over an RPC message. The generic branches still run for everything
+ * else — including plain ERC-20 failures, where `erc20Abi` carries no error
+ * definitions and the message text is all there is.
  */
 export function humanizeTxError(err: unknown): FriendlyError {
   const raw = stringifyError(err);
@@ -44,6 +82,12 @@ export function humanizeTxError(err: unknown): FriendlyError {
       hint: "Open the transaction on the explorer before trying again, so you don't pay twice.",
       raw,
     };
+  }
+
+  const detail = extractRevertDetail(err);
+  if (detail) {
+    const described = describeHold8Revert(detail.name, detail.args);
+    if (described) return {...described, raw};
   }
 
   // Gas is tQDAY, not tUSD8 — a distinction that confuses everyone once.
@@ -83,7 +127,7 @@ export function humanizeTxError(err: unknown): FriendlyError {
     };
   }
 
-  const revert = extractRevert(err);
+  const revert = detail?.name ?? extractRevert(err);
   if (revert) {
     return {
       code: "reverted",
@@ -107,10 +151,337 @@ export function humanizeTxError(err: unknown): FriendlyError {
 
 /** The custom-error or revert-string name, if the error carries one. */
 export function extractRevert(err: unknown): string | undefined {
+  return extractRevertDetail(err)?.name;
+}
+
+/**
+ * The custom error's name **and its decoded arguments**.
+ *
+ * The arguments are what make the difference between "Hold expired" and "The
+ * hold expired on 3 December 2026 at 14:02 UTC", so they are worth carrying.
+ * They are only present when the failing call was made with an ABI that
+ * declares the error — which is why every `error` entry has to stay in
+ * `hold8Abi`.
+ */
+export function extractRevertDetail(
+  err: unknown,
+): {name: string; args: readonly unknown[]} | undefined {
   if (!(err instanceof BaseError)) return undefined;
   const reverted = err.walk((e) => e instanceof ContractFunctionRevertedError);
   if (!(reverted instanceof ContractFunctionRevertedError)) return undefined;
-  return reverted.data?.errorName ?? reverted.reason ?? undefined;
+  const name = reverted.data?.errorName ?? reverted.reason ?? undefined;
+  if (name === undefined) return undefined;
+  return {name, args: reverted.data?.args ?? []};
+}
+
+/**
+ * Map a `PreAuthVault` custom error to a sentence, using its arguments.
+ *
+ * Exported so code that already holds a decoded revert — a failed
+ * `simulateContract`, say — can reuse the same wording the toast would show.
+ * Returns `undefined` for an error this does not know about, so the caller can
+ * fall back to a generic message rather than show nothing.
+ */
+export function describeHold8Revert(
+  name: string,
+  args: readonly unknown[] = [],
+): FriendlyRevert | undefined {
+  switch (name) {
+    /* ───────── argument validation ───────── */
+
+    case "ZeroAmount":
+      return {
+        code: "invalid_amount",
+        title: "Enter an amount above zero.",
+        hint: "The vault rejects zero-value holds and captures rather than emit a meaningless event.",
+      };
+
+    case "ZeroAddress":
+      return {
+        code: "invalid_address",
+        title: "That address can't be empty.",
+        hint: "Paste the full 0x address of the merchant or agent.",
+      };
+
+    case "MerchantIsPayer":
+      return {
+        code: "invalid_address",
+        title: "You can't open a hold in your own favour.",
+        hint: "The merchant address has to be different from the one paying.",
+      };
+
+    case "AgentIsMerchant":
+      return {
+        code: "invalid_mandate",
+        title: "You can't grant a mandate to your own address.",
+        hint: "A mandate delegates capture to a separate agent key — that's the point of it.",
+      };
+
+    case "AmountTooLarge":
+      return {
+        code: "invalid_amount",
+        title: "That amount is too large for the vault to record.",
+        hint: "tUSD8 has 6 decimals, not 18 — this is almost always a parseEther mistake. Use tusd8() instead.",
+      };
+
+    /* ───────── expiry ───────── */
+
+    case "ExpiryInPast": {
+      const expiry = argBigint(args, 0);
+      const now = argBigint(args, 1);
+      return {
+        code: "invalid_expiry",
+        title:
+          expiry === undefined
+            ? "That expiry is already in the past."
+            : `That expiry (${formatExpiry(expiry)}) is already in the past.`,
+        hint:
+          now === undefined
+            ? "Pick a time in the future — every hold needs one, and a few minutes of headroom helps."
+            : `The network clock says it is ${formatExpiry(now)}. Pick a time after that, with a few minutes of headroom.`,
+      };
+    }
+
+    case "ExpiryTooFar": {
+      const expiry = argBigint(args, 0);
+      const latest = argBigint(args, 1);
+      return {
+        code: "invalid_expiry",
+        title:
+          expiry === undefined
+            ? "A hold can run for at most 30 days, and that expiry is further out."
+            : `A hold can run for at most 30 days, so ${formatExpiry(expiry)} is too far out.`,
+        hint:
+          latest === undefined
+            ? "Shorten the hold to 30 days or less."
+            : `The latest expiry the vault accepts right now is ${formatExpiry(latest)}.`,
+      };
+    }
+
+    /* ───────── hold lifecycle ───────── */
+
+    case "HoldNotActive": {
+      const id = argBigint(args, 0);
+      const state = argNumber(args, 1);
+      return {
+        code: "hold_not_active",
+        title:
+          state === undefined
+            ? id === undefined
+              ? "That hold has already closed, so it can't change any more."
+              : `Hold #${id} has already closed, so it can't change any more.`
+            : explainHoldNotActive(state, id),
+        hint: "Holds are final once they close — nothing can reopen one. Open a new hold instead.",
+      };
+    }
+
+    case "HoldExpired": {
+      const id = argBigint(args, 0);
+      const expiry = argBigint(args, 1);
+      return {
+        code: "hold_expired",
+        title:
+          expiry === undefined
+            ? `${holdLabel(id)} has expired, so it can only be returned to the payer now.`
+            : `${holdLabel(id)} expired on ${formatExpiry(expiry)}, so it can only be returned to the payer now.`,
+        hint: "Anyone can call reclaim to send the remaining balance back to the payer — including you.",
+      };
+    }
+
+    case "HoldNotYetExpired": {
+      const id = argBigint(args, 0);
+      const expiry = argBigint(args, 1);
+      return {
+        code: "hold_not_yet_expired",
+        title:
+          expiry === undefined
+            ? `${holdLabel(id)} hasn't expired yet, so it can't be reclaimed.`
+            : `${holdLabel(id)} doesn't expire until ${formatExpiry(expiry)}.`,
+        hint: "Until then only the merchant can release it, with void.",
+      };
+    }
+
+    /* ───────── authority ───────── */
+
+    case "NotPayer": {
+      const id = argBigint(args, 0);
+      const caller = argAddress(args, 1);
+      return {
+        code: "not_payer",
+        title: `Only the payer who opened ${holdLabel(id, "that hold").toLowerCase()} can do that.`,
+        hint: caller ? `You're connected as ${shortenHex(caller)}.` : undefined,
+      };
+    }
+
+    case "NotMerchant": {
+      const id = argBigint(args, 0);
+      const caller = argAddress(args, 1);
+      return {
+        code: "not_merchant",
+        title: `Only the merchant on ${holdLabel(id, "that hold").toLowerCase()} can do that.`,
+        hint: caller
+          ? `You're connected as ${shortenHex(caller)}. Once the hold expires, anyone can reclaim it for the payer.`
+          : "Once the hold expires, anyone can reclaim it for the payer.",
+      };
+    }
+
+    case "NotAuthorizedToCapture": {
+      const id = argBigint(args, 0);
+      const caller = argAddress(args, 1);
+      return {
+        code: "not_authorized_to_capture",
+        title: caller
+          ? `${shortenHex(caller)} can't capture ${holdLabel(id, "that hold").toLowerCase()} — it isn't the merchant and holds no mandate from them.`
+          : `That account can't capture ${holdLabel(id, "that hold").toLowerCase()} — it isn't the merchant and holds no mandate from them.`,
+        hint: "Ask the merchant to grant a mandate with grantMandate, then retry.",
+      };
+    }
+
+    case "AgentMayNotClose": {
+      const id = argBigint(args, 0);
+      const agent = argAddress(args, 1);
+      const who = agent ? shortenHex(agent) : "That agent";
+      return {
+        code: "agent_may_not_close",
+        title: `${who} may capture ${holdLabel(id, "that hold").toLowerCase()}, but only the merchant can close it and release the remainder.`,
+        hint: "Closing discards the merchant's remaining authorization, so it is the merchant's decision. To settle in full as an agent, capture the exact remaining amount — that closes the hold without discarding anything.",
+      };
+    }
+
+    case "CaptureExceedsRemaining": {
+      const id = argBigint(args, 0);
+      const requested = argBigint(args, 1);
+      const remaining = argBigint(args, 2);
+      if (requested === undefined || remaining === undefined) {
+        return {
+          code: "capture_exceeds_remaining",
+          title: "That capture is larger than what's left on the hold.",
+          hint: "Capture the remaining balance or less.",
+        };
+      }
+      return {
+        code: "capture_exceeds_remaining",
+        title: `${holdLabel(id)} has only ${labelTusd8(remaining)} left, but the capture asked for ${labelTusd8(requested)}.`,
+        hint: `Capture ${labelTusd8(remaining)} or less. To take the rest and release the remainder in one go, use captureAndClose.`,
+      };
+    }
+
+    /* ───────── agent mandates ───────── */
+
+    case "NoMandate": {
+      const merchant = argAddress(args, 0);
+      const agent = argAddress(args, 1);
+      return {
+        code: "no_mandate",
+        title: agent
+          ? `${shortenHex(agent)} has no mandate to revoke.`
+          : "That agent has no mandate to revoke.",
+        hint: merchant
+          ? `Nothing was granted to it by ${shortenHex(merchant)}, so there is nothing to switch off.`
+          : "Nothing was granted to it, so there is nothing to switch off.",
+      };
+    }
+
+    case "MandateIsRevoked": {
+      const agent = argAddress(args, 1);
+      return {
+        code: "mandate_revoked",
+        title: agent
+          ? `The mandate for ${shortenHex(agent)} was revoked.`
+          : "That mandate was revoked.",
+        hint: "Revocation is immediate and permanent. Grant a fresh mandate if the agent should work again.",
+      };
+    }
+
+    case "MandateHasExpired": {
+      const agent = argAddress(args, 1);
+      const expiry = argBigint(args, 2);
+      const who = agent ? `The mandate for ${shortenHex(agent)}` : "That mandate";
+      return {
+        code: "mandate_expired",
+        title:
+          expiry === undefined ? `${who} has expired.` : `${who} expired on ${formatExpiry(expiry)}.`,
+        hint: "Grant a new mandate to let the agent capture again.",
+      };
+    }
+
+    case "ExceedsPerCaptureCap": {
+      const requested = argBigint(args, 0);
+      const cap = argBigint(args, 1);
+      if (requested === undefined || cap === undefined) {
+        return {
+          code: "mandate_cap_exceeded",
+          title: "That capture is over the agent's per-capture limit.",
+          hint: "Split it into smaller captures, or grant a mandate with a higher cap.",
+        };
+      }
+      return {
+        code: "mandate_cap_exceeded",
+        title: `That capture of ${labelTusd8(requested)} is over the agent's ${labelTusd8(cap)} per-capture limit.`,
+        hint: "Split it into smaller captures, or grant a mandate with a higher cap.",
+      };
+    }
+
+    case "ExceedsTotalCap": {
+      const wouldSpend = argBigint(args, 0);
+      const totalCap = argBigint(args, 1);
+      if (wouldSpend === undefined || totalCap === undefined) {
+        return {
+          code: "mandate_cap_exceeded",
+          title: "That capture would push the agent past its lifetime budget.",
+          hint: "Grant a new mandate to reset the budget, or capture as the merchant.",
+        };
+      }
+      return {
+        code: "mandate_cap_exceeded",
+        title: `That capture would take the agent to ${labelTusd8(wouldSpend)}, past its ${labelTusd8(totalCap)} lifetime cap.`,
+        hint: "Re-granting the mandate resets the budget. Capturing as the merchant is never capped.",
+      };
+    }
+
+    case "InvalidMandateCaps": {
+      const perCapture = argBigint(args, 0);
+      const total = argBigint(args, 1);
+      if (perCapture === undefined || total === undefined) {
+        return {
+          code: "invalid_mandate",
+          title: "Those mandate limits don't work.",
+          hint: "Both caps have to be above zero, and the per-capture cap can't exceed the total.",
+        };
+      }
+      return {
+        code: "invalid_mandate",
+        title: `Those mandate limits don't work: ${labelTusd8(perCapture)} per capture against a ${labelTusd8(total)} total.`,
+        hint: "Both caps have to be above zero, and the per-capture cap can't exceed the total.",
+      };
+    }
+
+    /* ───────── token and guards ───────── */
+
+    case "NoTokensReceived":
+      return {
+        code: "token_transfer_failed",
+        title: "No tUSD8 arrived, so no hold was opened.",
+        hint: "Check your tUSD8 balance and the approval you gave this app, then retry.",
+      };
+
+    case "SafeERC20FailedOperation":
+      return {
+        code: "token_transfer_failed",
+        title: "The tUSD8 transfer was rejected.",
+        hint: "Almost always a missing approval or a balance that's too low: approve the vault for the amount, check your tUSD8, then retry.",
+      };
+
+    case "ReentrancyGuardReentrantCall":
+      return {
+        code: "reentrancy",
+        title: "The vault blocked a re-entrant call.",
+        hint: "This is a safety guard doing its job. Nothing was charged.",
+      };
+
+    default:
+      return undefined;
+  }
 }
 
 /** `NotAuthorizedPayer` -> `Not authorized payer.` */
@@ -122,6 +493,33 @@ function revertToSentence(name: string): string {
     .toLowerCase()
     .trim();
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+}
+
+function holdLabel(id: bigint | undefined, fallback = "That hold"): string {
+  return id === undefined ? fallback : `Hold #${id}`;
+}
+
+// Decoded revert args arrive as `unknown[]`. These narrow without `any` and
+// without trusting the position blindly: an arg that is missing or the wrong
+// shape falls back to a sentence that still reads correctly.
+function argBigint(args: readonly unknown[], index: number): bigint | undefined {
+  const value = args[index];
+  if (typeof value === "bigint") return value;
+  if (typeof value === "number" && Number.isInteger(value)) return BigInt(value);
+  return undefined;
+}
+
+function argNumber(args: readonly unknown[], index: number): number | undefined {
+  const value = args[index];
+  if (typeof value === "number") return value;
+  if (typeof value === "bigint") return Number(value);
+  return undefined;
+}
+
+function argAddress(args: readonly unknown[], index: number): Address | undefined {
+  const value = args[index];
+  if (typeof value === "string" && /^0x[0-9a-fA-F]{40}$/.test(value)) return value as Address;
+  return undefined;
 }
 
 function stringifyError(err: unknown): string {
