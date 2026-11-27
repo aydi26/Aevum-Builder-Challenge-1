@@ -13,10 +13,25 @@ libs = ["lib", "node_modules"]
 
 solc = "0.8.24"
 
-# Aevum runs cdk-erigon (Polygon CDK / zkEVM family). solc >= 0.8.20 targets
-# Shanghai and emits PUSH0, which zkEVM-family chains have historically
-# rejected. "paris" costs us nothing and removes a whole class of deploy
-# failure. Do not bump without a successful testnet deploy. See docs/AEVUM.md.
+# Aevum runs cdk-erigon validium, CDK fork id 12.
+#
+# VERIFIED live against the node on 2026-11-27, not assumed: PUSH0 (Shanghai)
+# EXECUTES correctly. `eth_call` of 0x60425f5260205ff3
+# (PUSH1 0x42; PUSH0; MSTORE; PUSH1 0x20; PUSH0; RETURN) returns 0x..42, which
+# requires PUSH0 to have pushed zero for both the MSTORE and RETURN offsets —
+# and the node does reject unknown opcodes by name, so the error path works.
+# Block headers carry withdrawalsRoot, confirming Shanghai.
+#
+# So "zkEVM-family chains reject PUSH0" is true of the family's history and
+# FALSE of this node. We stay on paris deliberately as belt-and-braces for the
+# prover path, which eth_call cannot probe: on a validium the sequencer and the
+# zk prover also have to accept the bytecode, and a prover lagging the executor
+# would only surface at proving time. The setting costs nothing.
+#
+# Cancun is genuinely absent and the ban below IS necessary — TSTORE, TLOAD,
+# MCOPY and BLOBBASEFEE each revert with "invalid opcode", so no
+# ReentrancyGuardTransient. Bump to "shanghai" only after a successful testnet
+# deploy proves the prover path. See docs/AEVUM.md.
 evm_version = "paris"
 
 optimizer = true
@@ -40,8 +55,25 @@ runs = 256
 aevum = "${AEVUM_RPC_URL}"
 
 [etherscan]
-# Explorer verification endpoint — fill VERIFIER_URL/KEY in .env once confirmed.
-aevum = {key = "${VERIFIER_API_KEY}", url = "${VERIFIER_URL}", chain = 44005}
+# The explorer is Blockscout v6.9.2-beta. VERIFIED 2026-11-27: a submit to
+# https://explorer-test.qday.info/api/ returns status:1 with a GUID, and the
+# server ignores `apikey` entirely — but Foundry still requires the field to be
+# non-empty, hence the placeholder.
+#
+# These are hardcoded rather than read from ${VERIFIER_URL}/${VERIFIER_API_KEY}
+# on purpose. Foundry resolves this block EAGERLY, so with those variables
+# unset every forge command that touches verification dies with
+# `environment variable VERIFIER_URL not found` — even when --verifier-url is
+# passed explicitly on the command line. There is no ${VAR:-default} syntax to
+# fall back on. Hardcoding keeps `forge verify-contract` working with zero env
+# setup, which is what you want at 3am on deploy day.
+#
+# Note: Sourcify does NOT support chain 44005 and Foundry defaults to sourcify,
+# so --verifier blockscout is mandatory:
+#   forge verify-contract <ADDR> contracts/src/PreAuthVault.sol:PreAuthVault \
+#     --chain 44005 --verifier blockscout \
+#     --verifier-url https://explorer-test.qday.info/api/ --watch
+aevum = {key = "unused", url = "https://explorer-test.qday.info/api/", chain = 44005}
 
 [fmt]
 line_length = 100

@@ -1,0 +1,37 @@
+# Normalise line endings so `forge fmt --check` agrees with itself across
+# platforms.
+#
+# Without this, a Windows checkout with core.autocrlf=true gets CRLF while
+# `forge fmt` only ever emits LF, so `forge fmt --check` prints a whole-file
+# diff for every .sol file and exits 1 — locally. The same command passes in CI
+# on Linux. That divergence is worse than a plain failure: it trains you to
+# ignore a check that is also the one guarding the real thing.
+#
+# `text eol=lf` stores and checks out these files with LF regardless of
+# core.autocrlf.
+*.sol text eol=lf
+
+# Same reasoning for everything a formatter or a linter reads.
+*.ts    text eol=lf
+*.tsx   text eol=lf
+*.js    text eol=lf
+*.mjs   text eol=lf
+*.json  text eol=lf
+*.md    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.toml  text eol=lf
+*.css   text eol=lf
+*.sh    text eol=lf
+*.txt   text eol=lf
+
+# Shell scripts must be LF or the shebang breaks under bash.
+*.sh    text eol=lf
+
+# Lockfiles: keep them LF and out of diff review. They are generated.
+pnpm-lock.yaml  text eol=lf -diff linguist-generated
+foundry.lock    text eol=lf -diff linguist-generated
+
+# Let GitHub's language stats reflect what we wrote, not what we vendored.
+lib/**           linguist-vendored
+contracts/out/** linguist-generated
