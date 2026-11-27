@@ -40,7 +40,7 @@ jobs:
       contents: read
     steps:
       # actions/checkout — clones the repo at the triggering ref.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: LICENSE exists and is MIT
         run: |
@@ -111,7 +111,7 @@ jobs:
     steps:
       # actions/checkout — lib/forge-std is a git submodule, so a plain
       # checkout leaves forge-std/src missing and nothing compiles.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -120,9 +120,10 @@ jobs:
       # here AND package.json#packageManager is set, which it is
       # (pnpm@11.12.0). Letting packageManager be the single source of truth
       # also keeps CI on the exact pnpm the lockfile was written with.
-      - uses: pnpm/action-setup@v4
-      # actions/setup-node — provides Node 20 and caches the pnpm store.
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      # actions/setup-node — Node 20 (package.json#engines) and the pnpm
+      # store cache.
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: pnpm
@@ -140,7 +141,7 @@ jobs:
       # Solidity source plus foundry.toml, because a compiler-settings change
       # invalidates the artifacts just as surely as a source change does.
       - name: Cache Foundry artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             contracts/out
@@ -221,7 +222,7 @@ jobs:
       contents: read
     steps:
       # actions/checkout — submodules again for forge-std.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       # pnpm/action-setup — installs pnpm. No `version:` input on purpose:
@@ -229,9 +230,9 @@ jobs:
       # here AND package.json#packageManager is set, which it is
       # (pnpm@11.12.0). Letting packageManager be the single source of truth
       # also keeps CI on the exact pnpm the lockfile was written with.
-      - uses: pnpm/action-setup@v4
-      # actions/setup-node — Node 20 + pnpm store cache.
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      # actions/setup-node — Node 20 (package.json#engines) + pnpm store cache.
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: pnpm
@@ -245,7 +246,7 @@ jobs:
       # coverage builds with the optimizer off, so the two artifact sets are
       # not interchangeable.
       - name: Cache Foundry artifacts (coverage)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             contracts/out
@@ -299,15 +300,15 @@ jobs:
       contents: read
     steps:
       # actions/checkout — no submodules needed, this job never runs forge.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # pnpm/action-setup — installs pnpm. No `version:` input on purpose:
       # the action errors out (ERR_PNPM_BAD_PM_VERSION) if a version is given
       # here AND package.json#packageManager is set, which it is
       # (pnpm@11.12.0). Letting packageManager be the single source of truth
       # also keeps CI on the exact pnpm the lockfile was written with.
-      - uses: pnpm/action-setup@v4
-      # actions/setup-node — Node 20 + pnpm store cache.
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      # actions/setup-node — Node 20 (package.json#engines) + pnpm store cache.
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: pnpm
@@ -339,15 +340,15 @@ jobs:
       NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID: "00000000000000000000000000000000"
     steps:
       # actions/checkout — no submodules needed, this job never runs forge.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # pnpm/action-setup — installs pnpm. No `version:` input on purpose:
       # the action errors out (ERR_PNPM_BAD_PM_VERSION) if a version is given
       # here AND package.json#packageManager is set, which it is
       # (pnpm@11.12.0). Letting packageManager be the single source of truth
       # also keeps CI on the exact pnpm the lockfile was written with.
-      - uses: pnpm/action-setup@v4
-      # actions/setup-node — Node 20 + pnpm store cache.
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@v6
+      # actions/setup-node — Node 20 (package.json#engines) + pnpm store cache.
+      - uses: actions/setup-node@v7
         with:
           node-version: 20
           cache: pnpm
@@ -357,7 +358,7 @@ jobs:
       # lockfile plus the app sources; a restore-key hit still helps because
       # Next revalidates per-module.
       - name: Cache Next.js build cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: app/.next/cache
           key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('app/**/*.ts', 'app/**/*.tsx', 'app/**/*.mjs', 'app/**/*.css') }}
