@@ -14,7 +14,7 @@ import {
   tusd8,
 } from "@aevum/sdk";
 import {privateKeyToAccount} from "viem/accounts";
-import {encodeFunctionData} from "viem";
+import {encodeFunctionData, type Address} from "viem";
 import {UsageError, finish, parseFlags, rejectUnknown} from "./cli.js";
 import {ConfigError, KEY_NAMES, loadEnvUpwards, requireKey, resolveRpcUrl, resolveVault} from "./config.js";
 import {checkReclaim} from "./mandate.js";
@@ -75,12 +75,15 @@ pnpm demo:sweep — prove an expired hold unwinds to its payer, from a stranger'
 Options
   --amount=<tUSD8>   how much to escrow. Default 0.05. All of it comes back.
   --seconds=<n>      how long the hold lives. Default 60.
+  --hold=<id>        adopt an existing hold instead of opening one. Use this to
+                     finish a run the network interrupted, so an escrow is never
+                     left sitting in the vault waiting for its own expiry.
   --dry-run          print what would happen and exit. No key, no gas.
   --save=<dir>       write table.txt + run.json, plus a timestamped copy in <dir>/runs/.
   --help             this text.
 `.trimStart();
 
-const KNOWN_FLAGS = ["amount", "seconds", "dry-run", "save", "vault", "help"] as const;
+const KNOWN_FLAGS = ["amount", "seconds", "hold", "dry-run", "save", "vault", "help"] as const;
 
 /** Short enough to watch, long enough that the two setup transactions land first. */
 const DEFAULT_SECONDS = 60;
@@ -153,7 +156,46 @@ async function main(): Promise<number> {
 
   const payerBefore = await readTokenBalance(reader, TUSD8.address, payer.account.address);
 
-  // ── open a hold that will expire while we watch ────────────────────────────
+  // ── adopt an existing hold, or open one ────────────────────────────────────
+  //
+  // Adopting matters more than it looks. A run interrupted between `authorize`
+  // and `reclaim` — one dropped request on a public testnet is enough — leaves
+  // real funds escrowed until the hold's own expiry. `--hold` is how that run
+  // gets finished instead of abandoned.
+  const adopted = flags.big("hold");
+  if (adopted !== undefined) {
+    const existing = await readHoldSnapshot(reader, vault.value, adopted);
+    if (existing.state !== HoldState.Active) {
+      throw new ConfigError(
+        `Hold #${adopted} is ${holdStateLabel(existing.state)}, not Active, so there is nothing to sweep.`,
+      );
+    }
+    out.lines(heading("Adopt an existing hold", "·"));
+    out.line();
+    out.line(
+      `Hold #${adopted}: ${labelTusd8(existing.amount - existing.captured)} escrowed, expires ` +
+        `${formatExpiry(existing.expiry)}. Skipping approve and authorize — nothing new is escrowed.`,
+    );
+    out.line();
+    return await sweepAndVerify({
+      reader,
+      out,
+      vault: vault.value,
+      sweeper,
+      payer: payer.account.address,
+      fees,
+      id: adopted,
+      expiry: existing.expiry,
+      payerBefore,
+      // Adopting escrows nothing, so the payer should end up ahead by the
+      // whole remainder this run recovers.
+      escrowedThisRun: 0n,
+      chainId,
+      startedAt,
+      saveDir,
+    });
+  }
+
   out.lines(heading("Open a short-lived hold", "·"));
   out.line();
 
@@ -217,31 +259,82 @@ async function main(): Promise<number> {
   }
   out.line();
 
-  // ── wait out the chain's clock ─────────────────────────────────────────────
+  return await sweepAndVerify({
+    reader,
+    out,
+    vault: vault.value,
+    sweeper,
+    payer: payer.account.address,
+    fees,
+    id: opened.id,
+    expiry,
+    payerBefore,
+    // This run escrowed the amount itself, so recovering it should leave the
+    // payer exactly where it started — net zero, not up.
+    escrowedThisRun: opened.amount,
+    chainId,
+    startedAt,
+    saveDir,
+  });
+}
+
+type SweepArgs = {
+  reader: ReturnType<typeof createReader>;
+  out: ReturnType<typeof createRecorder>;
+  vault: Address;
+  sweeper: ReturnType<typeof createSigner>;
+  payer: Address;
+  fees: Awaited<ReturnType<typeof pinFees>>;
+  id: bigint;
+  expiry: bigint;
+  /** The payer's tUSD8 before this run did anything at all. */
+  payerBefore: bigint;
+  /**
+   * What this run escrowed before the sweep: the amount for a fresh hold, zero
+   * when adopting one with `--hold`.
+   *
+   * Without this the balance check has two different baselines and silently
+   * picks the wrong one. A fresh run escrows and then recovers the same amount,
+   * so the payer ends exactly where it started; an adopted run escrows nothing,
+   * so the payer ends up ahead by the whole remainder. One invariant covers
+   * both: `after == before - escrowed + returned`.
+   */
+  escrowedThisRun: bigint;
+  chainId: number;
+  startedAt: string;
+  saveDir: string | undefined;
+};
+
+/**
+ * Wait out the expiry, reclaim from the sweeper, and check the payer is whole.
+ *
+ * Shared by the normal path and by `--hold`, so a recovered run proves exactly
+ * the same thing as a fresh one.
+ */
+async function sweepAndVerify(args: SweepArgs): Promise<number> {
+  const {reader, out, vault, sweeper, fees, id, expiry, payerBefore} = args;
+
   out.lines(heading("Wait for the chain's own clock", "·"));
   out.line();
-  out.line(`Hold #${opened.id} expires at chain time ${expiry}. There is no vm.warp on a live chain:`);
+  out.line(`Hold #${id} expires at chain time ${expiry}. There is no vm.warp on a live chain:`);
   await waitForChainTime(reader, expiry, {
     pollMs: 5_000,
     onTick: ({now, secondsLeft}) => out.line(`  chain time ${now} · ${secondsLeft}s to go`),
+    onReadError: ({message}) => out.line(`  (a read failed — ${message}; still waiting)`),
   });
   const expiredHead = await readHead(reader);
   out.line(`  chain time ${expiredHead.timestamp} · past ${expiry}. Anyone may now return the funds.`);
   out.line();
 
-  // ── sweep it, from a key with no relationship to the hold ──────────────────
   out.lines(heading("Sweep it from a stranger's key", "·"));
   out.line();
 
-  const hold = await readHoldSnapshot(reader, vault.value, opened.id);
+  const hold = await readHoldSnapshot(reader, vault, id);
+  const returning = hold.amount - hold.captured;
   const verdict = checkReclaim({hold, now: expiredHead.timestamp});
   out.line(`mirror      ${verdict.allowed ? "allowed" : verdict.rule} — ${verdict.detail}`);
 
-  const sim = await simulateReclaim(reader, {
-    vault: vault.value,
-    caller: sweeper.account.address,
-    id: opened.id,
-  });
+  const sim = await simulateReclaim(reader, {vault, caller: sweeper.account.address, id});
   out.line(`eth_call    ${sim.ok ? "allowed" : sim.errorName}`);
   if (!sim.ok) {
     out.line(`FAIL — the contract refused to reclaim an expired hold: ${sim.message}`);
@@ -254,7 +347,7 @@ async function main(): Promise<number> {
   out.line(`            and holds no mandate. It gains nothing but the gas bill.`);
 
   const sweep = await sendAndWait(reader, sweeper, {
-    call: calls.reclaim(vault.value, {id: opened.id}),
+    call: calls.reclaim(vault, {id}),
     gas: GAS.capture,
     fees,
   });
@@ -263,14 +356,14 @@ async function main(): Promise<number> {
   out.line(`explorer    ${sweep.explorer}`);
   out.line();
 
-  // ── verify ─────────────────────────────────────────────────────────────────
-  const after = await readHoldSnapshot(reader, vault.value, opened.id);
-  const payerAfter = await readTokenBalance(reader, TUSD8.address, payer.account.address);
+  const after = await readHoldSnapshot(reader, vault, id);
+  const payerAfter = await readTokenBalance(reader, TUSD8.address, args.payer);
   const sweeperBalance = await readTokenBalance(reader, TUSD8.address, sweeper.account.address);
-  const solvency = await readSolvency(reader, vault.value);
+  const solvency = await readSolvency(reader, vault);
 
   const stateOk = after.state === HoldState.Reclaimed;
-  const payerWhole = payerAfter === payerBefore;
+  const expectedPayerAfter = payerBefore - args.escrowedThisRun + returning;
+  const payerWhole = payerAfter === expectedPayerAfter;
 
   out.lines(heading("Verdict"));
   out.line();
@@ -279,8 +372,13 @@ async function main(): Promise<number> {
       ["hold state", `${holdStateLabel(after.state)}${stateOk ? "" : " — expected Reclaimed"}`],
       [
         "payer tUSD8",
-        `${labelTusd8(payerBefore)} before, ${labelTusd8(payerAfter)} after — ` +
-          `${payerWhole ? "exactly whole again" : "NOT whole again"}`,
+        `${labelTusd8(payerBefore)} at the start of this run, ${labelTusd8(payerAfter)} now`,
+      ],
+      [
+        "",
+        `expected ${labelTusd8(payerBefore)} − ${labelTusd8(args.escrowedThisRun)} escrowed + ` +
+          `${labelTusd8(returning)} returned = ${labelTusd8(expectedPayerAfter)} — ` +
+          `${payerWhole ? "exact" : "MISMATCH"}`,
       ],
       ["sweeper tUSD8", `${labelTusd8(sweeperBalance)} — it never touches the money it releases`],
       [
@@ -295,24 +393,24 @@ async function main(): Promise<number> {
   const exitCode = stateOk && payerWhole && sweep.status === "success" && solvency.healthy ? 0 : 1;
   out.line(
     exitCode === 0
-      ? `PASS — hold #${opened.id} expired, a stranger returned ${labelTusd8(amount)} to the payer, ` +
+      ? `PASS — hold #${id} expired, a stranger returned ${labelTusd8(returning)} to the payer, ` +
           `and the vault is still solvent.`
       : `FAIL — the sweep did not leave the payer whole.`,
   );
   out.line();
 
-  if (saveDir !== undefined) {
+  if (args.saveDir !== undefined) {
     const run: ProofRun = {
-      startedAt,
+      startedAt: args.startedAt,
       finishedAt: isoNow(),
-      chainId,
-      vault: vault.value,
+      chainId: args.chainId,
+      vault,
       mode: "execute",
       exitCode,
       rows: [
         {
           n: 1,
-          scenario: `reclaim(${opened.id}) by a stranger after expiry`,
+          scenario: `reclaim(${id}) by a stranger after expiry`,
           outcome: exitCode === 0 ? "RECLAIMED" : "FAILED",
           errorName: null,
           hash: sweep.hash,
@@ -322,7 +420,7 @@ async function main(): Promise<number> {
         },
       ],
     };
-    const saved = saveProof(saveDir, run, out.text());
+    const saved = saveProof(args.saveDir, run, out.text());
     console.log(`Wrote ${saved.tablePath}`);
     console.log(`Wrote ${saved.jsonPath}`);
   }

@@ -270,6 +270,9 @@ export async function discoverMandates(
   return {mandates, requests, scanned: {from: args.fromBlock, to: args.toBlock}};
 }
 
+/** Re-exported so the worker can refresh the counters without a second import path. */
+export {readSolvency, readStats};
+
 /** tUSD8 balance of an address. For the "nothing left the system" check. */
 export async function readTokenBalance(client: Reader, token: Address, owner: Address): Promise<bigint> {
   return client.readContract({address: token, abi: erc20Abi, functionName: "balanceOf", args: [owner]});
@@ -547,19 +550,44 @@ export function summariseReceipt(receipt: TransactionReceipt): SentTx {
 export async function waitForChainTime(
   client: Reader,
   timestamp: bigint,
-  opts: {pollMs?: number; timeoutMs?: number; onTick?: (p: {now: bigint; secondsLeft: bigint}) => void} = {},
+  opts: {
+    pollMs?: number;
+    timeoutMs?: number;
+    onTick?: (p: {now: bigint; secondsLeft: bigint}) => void;
+    /** Called when a poll fails. The loop keeps going; without this they are silent. */
+    onReadError?: (p: {message: string; elapsedMs: number}) => void;
+  } = {},
 ): Promise<Head> {
   const pollMs = opts.pollMs ?? 3_000;
   const timeoutMs = opts.timeoutMs ?? 300_000;
   const startedAt = Date.now();
   for (;;) {
-    const head = await readHead(client);
-    if (head.timestamp > timestamp) return head;
-    opts.onTick?.({now: head.timestamp, secondsLeft: timestamp - head.timestamp + 1n});
+    // A transient read failure must not end the wait. This testnet drops the
+    // occasional request — a plain `fetch failed` on eth_getBlockByNumber — and
+    // propagating it here would abandon a run that has already escrowed funds
+    // and is only waiting for a clock. The deadline below is the real stop
+    // condition; a failed poll is just a poll that told us nothing.
+    let head: Head | undefined;
+    try {
+      head = await readHead(client);
+    } catch (err) {
+      opts.onReadError?.({
+        message: err instanceof Error ? err.message.split("\n")[0] ?? err.name : String(err),
+        elapsedMs: Date.now() - startedAt,
+      });
+    }
+
+    if (head !== undefined) {
+      if (head.timestamp > timestamp) return head;
+      opts.onTick?.({now: head.timestamp, secondsLeft: timestamp - head.timestamp + 1n});
+    }
+
     if (Date.now() - startedAt > timeoutMs) {
       throw new Error(
-        `Chain time was still ${head.timestamp} after ${Math.round((Date.now() - startedAt) / 1000)}s, ` +
-          `waiting for it to pass ${timestamp}. The node may have stalled.`,
+        `Chain time had still not passed ${timestamp} after ` +
+          `${Math.round((Date.now() - startedAt) / 1000)}s` +
+          `${head === undefined ? " and the last few reads failed" : ` (last seen: ${head.timestamp})`}. ` +
+          `The node may have stalled.`,
       );
     }
     await new Promise((r) => setTimeout(r, pollMs));
