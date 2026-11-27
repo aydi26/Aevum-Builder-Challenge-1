@@ -1,6 +1,6 @@
 "use client";
 
-import {formatTusd8, shortenHex, TUSD8} from "@aevum/sdk";
+import {formatTusd8, shortenHex, TUSD8, type FriendlyError} from "@aevum/sdk";
 import type {ReactNode} from "react";
 import type {Address} from "viem";
 
@@ -208,6 +208,47 @@ export function Note({
 /** Skeleton row, for the ~400ms before the first RPC answer lands. */
 export function Shimmer({className = "h-4 w-24"}: {className?: string}) {
   return <span className={`inline-block animate-pulse rounded bg-line ${className}`} />;
+}
+
+/**
+ * A failed read, rendered the way the whole codebase renders failures.
+ *
+ * The headline is always a sentence from the SDK's humanizer. The untouched
+ * payload — viem's dump, including the ABI selectors and the request body —
+ * lives behind a collapsed native `<details>`, so it is one click away for
+ * whoever wants it and never the first thing a reviewer reads. That is the rule
+ * in `AGENTS.md`: raw hex must not be the headline, not that it must be
+ * unobtainable. {@link TxStatus} does the same thing for the write path.
+ */
+export function ReadErrorNote({
+  error,
+  lead,
+  tone = "bad",
+}: {
+  error: FriendlyError;
+  /** What could not be read, e.g. "Could not read the holds". */
+  lead: string;
+  tone?: "bad" | "warn";
+}) {
+  return (
+    <div>
+      <p className={`text-sm font-medium ${tone === "warn" ? "text-warn" : "text-bad"}`}>
+        {lead}: {error.title}
+      </p>
+      {error.hint ? (
+        <p className="mt-1 text-xs leading-relaxed text-ink-soft">{error.hint}</p>
+      ) : null}
+      <details className="group mt-2">
+        <summary className="cursor-pointer list-none text-xs text-ink-soft underline decoration-dotted hover:text-ink">
+          <span className="group-open:hidden">Technical details</span>
+          <span className="hidden group-open:inline">Hide technical details</span>
+        </summary>
+        <pre className="mt-2 max-h-56 overflow-auto rounded-lg bg-line/40 p-3 font-mono text-[11px] leading-relaxed break-all whitespace-pre-wrap">
+          {`code: ${error.code}\n\n${error.raw}`}
+        </pre>
+      </details>
+    </div>
+  );
 }
 
 export function EmptyState({title, children}: {title: string; children?: ReactNode}) {

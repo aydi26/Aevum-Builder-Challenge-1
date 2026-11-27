@@ -1,5 +1,35 @@
 @import "tailwindcss";
 
+/*
+  THE PALETTE LIVES IN ONE TOP-LEVEL `@theme`, AND NOWHERE ELSE
+  -------------------------------------------------------------
+  `@theme` is a Tailwind v4 *build-time* directive, not a CSS rule. It is what
+  registers `--color-surface` as a theme token so `bg-surface` exists as a
+  utility at all, and it is only read at the top level of the stylesheet.
+
+  Nesting it — `@layer base { @media (prefers-color-scheme: dark) { @theme {…} } }`,
+  which is what this file used to do — does not scope it. The media condition is
+  discarded and the values are merged into the one token set, so the second
+  `@theme` block simply overwrote the first: the compiled CSS carried the dark
+  palette in `:root` with zero `prefers-color-scheme` rules in it, and a machine
+  preferring light got the dark page. Worse, `color-scheme: light dark` was still
+  emitted, so that machine also got light scrollbars and light form controls on
+  a permanently dark background.
+
+  So: one `@theme`, holding the light palette, which is the default scheme. Dark
+  is then an ordinary cascade override of those same custom properties under a
+  real media query below — ordinary CSS, which media queries do scope. Every
+  utility compiles to `var(--color-…)` (verified in `.next/static/css`), so
+  re-pointing the variable re-themes every utility that reads it.
+
+  BOTH SCHEMES ARE SUPPORTED, DELIBERATELY
+  ----------------------------------------
+  A complete, considered light palette already existed here and `components/ui.tsx`
+  is written against the token names rather than against either palette, so
+  honouring the reader's preference costs eleven declarations and no new
+  vocabulary. `color-scheme` below therefore keeps naming both, and now tells
+  the truth when it does.
+*/
 @theme {
   --color-ink: oklch(0.21 0.02 265);
   --color-ink-soft: oklch(0.52 0.02 265);
@@ -17,11 +47,22 @@
 
 @layer base {
   :root {
+    /* Both palettes exist, so both may be asked for. */
     color-scheme: light dark;
   }
 
+  /*
+    Dark. Plain custom-property overrides on `:root`, inside a real media query.
+    `@layer base` outranks the `theme` layer `@theme` compiles into, so these
+    win wherever the query matches without needing a specificity trick.
+
+    Only the tokens that actually differ are listed. `--color-ok`, `--color-warn`
+    and `--color-bad` are chosen to clear contrast on both backgrounds, and the
+    two font stacks are scheme-independent, so repeating them here would be four
+    more lines to keep in step for no visual change.
+  */
   @media (prefers-color-scheme: dark) {
-    @theme {
+    :root {
       --color-ink: oklch(0.96 0.01 265);
       --color-ink-soft: oklch(0.68 0.02 265);
       --color-surface: oklch(0.17 0.015 265);
