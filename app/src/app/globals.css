@@ -43,4 +43,22 @@
   .tabular {
     font-variant-numeric: tabular-nums;
   }
+
+  /* Every control in this app is reachable by keyboard, and a payments tool
+     with an invisible focus ring is not usable by anyone who needs one. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+    border-radius: 0.375rem;
+  }
+
+  ::selection {
+    background-color: var(--color-brand-soft);
+  }
+
+  /* Wide content — a decoded revert payload, a cast command — scrolls inside
+     its own box. The page body never scrolls sideways. */
+  pre {
+    max-width: 100%;
+  }
 }
