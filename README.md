@@ -291,9 +291,10 @@ Live on Aevum testnet, chain id **44005**, and **source-verified on the explorer
 
 Deploy transaction [`0xe841a8dc…282f1738`](https://explorer-test.qday.info/tx/0xe841a8dcfc542713afa6a8df3d0cd23940366ea4ba0a64a5adc70a15282f1738), block 4,253,874, 2,037,722 gas. The machine-readable record is [`contracts/deployments/44005.json`](./contracts/deployments/44005.json).
 
-### Seven holds you can read right now
+### Holds you can read right now
 
-The vault is seeded so a reviewer never opens an empty dashboard. Every state the UI can render exists on chain:
+The vault is seeded so a reviewer never opens an empty dashboard. Ids **1 to 7**
+were created to cover every state the UI can render, one each:
 
 | Hold | State | Amount |
 |---|---|---|
@@ -305,22 +306,49 @@ The vault is seeded so a reviewer never opens an empty dashboard. Every state th
 | #6 | `Active`, captured by a mandated agent | 0.25 under a live mandate |
 | #7 | `Active`, mandate revoked | 0.18 |
 
+Higher ids exist too, from `pnpm e2e:lifecycle` and `pnpm demo:mandate` runs —
+each of those opens fresh holds and settles them, so they accumulate. **The
+amounts on the `Active` rows above will have moved**, because the agent demo
+captures from them under its mandate. The states are what the table is for; read
+the current figures off the chain.
+
 Read it yourself with no key and no wallet:
 
 ```bash
 cast call 0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369 \
   'stats()((uint64,uint64,uint64,uint64,uint128,uint128,uint128,uint128))' \
   --rpc-url https://rpc-test.qday.info
-# (7, 1, 1, 1, 4370000, 1040000, 1030000, 250000)
 
 cast call 0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369 \
   'solvency()(uint256,uint256,bool)' --rpc-url https://rpc-test.qday.info
-# 2300000  2300000  true
 ```
 
-The accounting closes by hand: **4.37 authorized = 1.04 captured + 1.03 returned + 2.30 still held**, and `solvency()` reports balance equal to what is owed.
+`stats()` returns, in order: **holds opened, captured, voided, reclaimed, then
+total authorized, captured, returned, and the share captured by mandated
+agents.** Amounts are 6-decimal, so `1820000` is `1.82 tUSD8`.
 
-Hold #5 reached `Reclaimed` through a transaction sent from `0x3b8EFe3c178a86B056D5A74c5a117C1C9F477B86`, an address with no relationship to any hold. It received nothing and paid the gas. That is what turns "`reclaim` is permissionless and pays only the payer" from a sentence in this README into a transaction you can open.
+**The numbers will be larger than the seven holds above, and that is the point
+— the vault is live and we keep using it.** So rather than quote a figure that
+goes stale the moment anyone touches the contract, here is the invariant that
+holds in every block, whatever you read:
+
+```
+totalAuthorized  ==  totalCaptured + totalReturned + totalHeld
+```
+
+and `solvency()` must report `balance >= owed`, which for this vault is always
+exact equality because it never lends out what it holds. Check both against
+whatever `stats()` gives you; if either fails, the vault is broken and this
+README is wrong. `pnpm e2e:lifecycle` asserts both after every state change,
+and `contracts/test/PreAuthVault.invariant.t.sol` defends them against random
+action sequences.
+
+One hold reached `Reclaimed` through a transaction sent from
+`0x3b8EFe3c178a86B056D5A74c5a117C1C9F477B86`, an address with no relationship to
+any hold. It received nothing and paid the gas. That is what turns "`reclaim` is
+permissionless and pays only the payer" from a sentence in this README into a
+transaction you can open — it is in the log in
+[`docs/DEMO-SCRIPT.md`](./docs/DEMO-SCRIPT.md).
 
 One number worth stating because it surprised us: the entire deployment cost **1.6 × 10⁻¹¹ tQDAY**. The base fee sits at 7 wei and only the ~1 gwei priority fee is real, so gas is not a meaningful constraint on this chain — the faucet is (see [`docs/AEVUM.md`](./docs/AEVUM.md#faucets)).
 

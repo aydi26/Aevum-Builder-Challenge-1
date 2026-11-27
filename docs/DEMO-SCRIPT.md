@@ -98,15 +98,26 @@ the proof.
 cast call 0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369 \
   'stats()((uint64,uint64,uint64,uint64,uint128,uint128,uint128,uint128))' \
   --rpc-url https://rpc-test.qday.info
-# (7, 1, 1, 1, 4370000, 1040000, 1030000, 250000)
 #  ^opened          ^reclaimed  ^authorized      ^returned
 #     ^captured  ^voided            ^captured       ^by an agent
 
 cast call 0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369 \
   'solvency()(uint256,uint256,bool)' --rpc-url https://rpc-test.qday.info
-# 2300000  2300000  true
 ```
 
-The accounting closes by hand: **4.37 authorized = 1.04 captured + 1.03 returned
-+ 2.30 still held**, and the vault's balance equals exactly what it owes. Read it
-off the chain rather than off our UI — our UI could be lying, the chain cannot.
+Amounts are 6-decimal, so `1820000` is `1.82 tUSD8`.
+
+**Do not rehearse against a memorised figure.** The vault is live and shared,
+and the counters only go up — an earlier draft of this file quoted a `stats()`
+tuple and it was stale within hours of its own `pnpm e2e:lifecycle` runs. What
+is stable is the arithmetic:
+
+```
+totalAuthorized  ==  totalCaptured + totalReturned + totalHeld
+solvency()       ->  balance == owed, healthy
+```
+
+Do that subtraction live, on camera, against whatever the chain returns. It is a
+better moment than reading a number off a slide, because the audience watches
+you check rather than watching you assert — and read it off the chain rather
+than off our UI, because our UI could be lying and the chain cannot.
