@@ -23,8 +23,8 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
   # CI has no .env and no secrets. foundry.toml references ${AEVUM_RPC_URL} and
   # ${VERIFIER_*} under [rpc_endpoints]/[etherscan]; Foundry only resolves those
-  # when a command actually needs an RPC or a verifier, so build and test run
-  # fine with them unset. Do not add placeholders here — an accidental
+  # when a command actually needs an RPC or a verifier, so build/test/coverage
+  # all run fine with them unset. Do not add placeholders here — an accidental
   # broadcast against a bogus RPC is worse than a clear "unset" failure.
 
 jobs:
@@ -99,6 +99,10 @@ jobs:
           echo ".gitignore still covers dotenv files, *.key and keystore/."
 
   # ---------------------------------------------------------------------------
+  # Contracts: format, build (+ size table), test, gas.
+  # Coverage lives in its own job because `forge coverage` recompiles with the
+  # optimizer disabled and would poison the cached contracts/out artifacts.
+  # ---------------------------------------------------------------------------
   contracts:
     name: Contracts (forge)
     runs-on: ubuntu-latest
@@ -148,13 +152,141 @@ jobs:
         run: forge fmt --check
 
       - name: Build
-        run: forge build --sizes
+        run: |
+          set -euo pipefail
+          forge build --sizes | tee "$RUNNER_TEMP/sizes.log"
+          table=$(awk '/^[^ ]*-----/{f=1} f' "$RUNNER_TEMP/sizes.log")
+          [ -n "$table" ] || table=$(cat "$RUNNER_TEMP/sizes.log")
+          {
+            echo '## Contract sizes'
+            echo
+            echo 'EIP-170 caps deployed runtime bytecode at **24,576 B** and EIP-3860 caps'
+            echo 'initcode at **49,152 B**. The margin columns are the headroom left.'
+            echo
+            echo '```'
+            echo "$table"
+            echo '```'
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Test
         run: forge test -vvv
         env:
           # [profile.ci] raises fuzz.runs to 1024 (see foundry.toml).
           FOUNDRY_PROFILE: ci
+
+      - name: Gas report
+        run: |
+          set -euo pipefail
+          # Default profile on purpose: 256 fuzz runs give stable, quick gas
+          # numbers, and the ci profile's verbosity would bury the tables.
+          # .gas-snapshot.tmp is gitignored, so this never dirties the tree.
+          forge snapshot --snap contracts/.gas-snapshot.tmp \
+            > "$RUNNER_TEMP/snapshot.log" 2>&1 || true
+          forge test --gas-report > "$RUNNER_TEMP/gas.log" 2>&1 || true
+          cat "$RUNNER_TEMP/gas.log"
+          table=$(awk '/^[^ ]*-----/{f=1} f' "$RUNNER_TEMP/gas.log")
+          [ -n "$table" ] || table='(no gas report produced)'
+          {
+            echo '## Gas'
+            echo
+            echo '<details><summary>Per-function gas report</summary>'
+            echo
+            echo '```'
+            echo "$table"
+            echo '```'
+            echo
+            echo '</details>'
+            echo
+            echo '<details><summary>Per-test gas snapshot</summary>'
+            echo
+            echo '```'
+            awk 1 contracts/.gas-snapshot.tmp 2>/dev/null || echo '(no snapshot produced)'
+            echo '```'
+            echo
+            echo '</details>'
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # Coverage: reported, never enforced (yet). Once Hold8 lands, turn the
+  # threshold on — but a red build over a coverage percentage during the build
+  # window costs more than it buys.
+  # ---------------------------------------------------------------------------
+  coverage:
+    name: Coverage (forge)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout — submodules again for forge-std.
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      # pnpm/action-setup — installs pnpm.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      # actions/setup-node — Node 20 + pnpm store cache.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # foundry-rs/foundry-toolchain — installs forge.
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
+      # actions/cache — separate key namespace from the `contracts` job:
+      # coverage builds with the optimizer off, so the two artifact sets are
+      # not interchangeable.
+      - name: Cache Foundry artifacts (coverage)
+        uses: actions/cache@v4
+        with:
+          path: |
+            contracts/out
+            contracts/cache
+          key: foundry-coverage-${{ runner.os }}-${{ hashFiles('contracts/**', 'foundry.toml') }}
+          restore-keys: |
+            foundry-coverage-${{ runner.os }}-
+
+      - name: Coverage summary
+        run: |
+          set -uo pipefail
+          # Tests and deploy scripts are excluded from the report: they are the
+          # instrument, not the thing being measured.
+          forge coverage \
+            --report summary \
+            --no-match-coverage 'contracts/(test|script)' \
+            > "$RUNNER_TEMP/coverage.log" 2>&1
+          rc=$?
+          cat "$RUNNER_TEMP/coverage.log"
+          table=$(awk '/^[^ ]*-----/{f=1} f' "$RUNNER_TEMP/coverage.log")
+          {
+            echo '## Coverage'
+            echo
+            echo 'Report only — no threshold is enforced. `contracts/test` and'
+            echo '`contracts/script` are excluded.'
+            echo
+            if [ "$rc" -ne 0 ] || [ -z "$table" ]; then
+              echo '> :warning: `forge coverage` did not produce a summary table.'
+              echo '> A likely cause is a "stack too deep" error, which `--ir-minimum` works around.'
+              echo
+              echo '```'
+              tail -n 40 "$RUNNER_TEMP/coverage.log"
+              echo '```'
+            else
+              echo '```'
+              echo "$table"
+              echo '```'
+            fi
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            echo "::warning::forge coverage exited $rc — reported, not enforced."
+          fi
+          exit 0
 
   # ---------------------------------------------------------------------------
   typescript:
