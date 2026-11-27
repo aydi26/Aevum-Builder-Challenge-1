@@ -2,7 +2,6 @@
 
 import {
   fetchHold8Logs,
-  humanizeTxError,
   MAX_LOG_BLOCK_SPAN,
   watchHold8Events,
   type FriendlyError,
@@ -15,6 +14,7 @@ import {useEffect, useRef, useState} from "react";
 
 import {publicClient, VAULT_ADDRESS, VAULT_DEPLOY_BLOCK} from "./contracts";
 import {HOLD8_QUERY_ROOT} from "./queries";
+import {humanizeReadError} from "./readError";
 
 /**
  * The vault's event log, read the only way this chain allows.
@@ -54,6 +54,15 @@ export type Hold8Activity = {
   /** The last polling failure, humanized. The loop keeps running. */
   error?: FriendlyError;
   loading: boolean;
+  /**
+   * `true` once both windows have been read through without throwing.
+   *
+   * This is what separates "the vault has no events in these windows" from "we
+   * could not ask". Both produce `events: []`, and a UI that only checks the
+   * array length asserts the factual negative while the RPC is unreachable.
+   * Only when this is `true` has the chain actually answered "nothing here".
+   */
+  scanned: boolean;
 };
 
 export function useHold8Activity(limit = 25): Hold8Activity {
@@ -61,6 +70,7 @@ export function useHold8Activity(limit = 25): Hold8Activity {
   const [transport, setTransport] = useState<Hold8Activity["transport"]>(undefined);
   const [error, setError] = useState<FriendlyError | undefined>(undefined);
   const [loading, setLoading] = useState(true);
+  const [scanned, setScanned] = useState(false);
   const queryClient = useQueryClient();
   // Avoids a re-subscribe every time the limit prop happens to change.
   const limitRef = useRef(limit);
@@ -72,6 +82,8 @@ export function useHold8Activity(limit = 25): Hold8Activity {
       setLoading(false);
       return;
     }
+
+    setScanned(false);
 
     const client = publicClient();
     let cancelled = false;
@@ -100,6 +112,10 @@ export function useHold8Activity(limit = 25): Hold8Activity {
 
         if (cancelled) return;
 
+        // The chain answered. From here an empty feed is a fact about the
+        // vault rather than a fact about our connection to it.
+        setScanned(true);
+
         // Window 2 — the live tail. `watchHold8Events` backfills this span with
         // one `eth_getLogs`, then installs a filter and polls it.
         const tailFrom =
@@ -113,11 +129,11 @@ export function useHold8Activity(limit = 25): Hold8Activity {
             if (!cancelled) setTransport({name, reason});
           },
           onError: (err) => {
-            if (!cancelled) setError(humanizeTxError(err));
+            if (!cancelled) setError(humanizeReadError(err));
           },
         });
       } catch (err) {
-        if (!cancelled) setError(humanizeTxError(err));
+        if (!cancelled) setError(humanizeReadError(err));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -131,7 +147,7 @@ export function useHold8Activity(limit = 25): Hold8Activity {
     };
   }, [queryClient]);
 
-  return {events, transport, error, loading};
+  return {events, transport, error, loading, scanned};
 }
 
 /** Newest first. `txHash:logIndex` is unique per log, which is the dedupe key. */

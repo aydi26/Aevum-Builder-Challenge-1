@@ -6,7 +6,16 @@ import {blockLink, txLink} from "@/lib/contracts";
 import {useHold8Activity} from "@/lib/useHold8Activity";
 
 import {summarizeHold8Event} from "./TxStatus";
-import {Card, EmptyState, Note, Pill, SectionHeading, Shimmer, type PillTone} from "./ui";
+import {
+  Card,
+  EmptyState,
+  Note,
+  Pill,
+  ReadErrorNote,
+  SectionHeading,
+  Shimmer,
+  type PillTone,
+} from "./ui";
 
 /**
  * The vault's event log — the on-chain proof that everything above actually
@@ -28,8 +37,30 @@ const EVENT_TONES: Record<Hold8Event["name"], PillTone> = {
   MandateRevoked: "bad",
 };
 
-export function ActivityFeed({limit = 25}: {limit?: number}) {
-  const {events, transport, error, loading} = useHold8Activity(limit);
+export function ActivityFeed({
+  limit = 25,
+  holdId,
+  title = "On-chain activity",
+}: {
+  limit?: number;
+  /** Narrow the feed to one hold. Mandate events carry no id and drop out. */
+  holdId?: bigint;
+  title?: string;
+}) {
+  const {events: allEvents, transport, error, loading, scanned} = useHold8Activity(limit);
+  const events = holdId === undefined ? allEvents : allEvents.filter((e) => eventHoldId(e) === holdId);
+
+  /**
+   * An empty result and a failed read are different states.
+   *
+   * `events.length === 0` alone cannot tell them apart, and asserting "nothing
+   * has happened in the vault" while the RPC is unreachable states a factual
+   * negative we have no basis for. The empty state is therefore gated on
+   * `scanned` — the chain having actually answered — so a failed read shows the
+   * failure and nothing else.
+   */
+  const noneFound = events.length === 0;
+  const answered = scanned && !loading;
 
   return (
     <Card className="p-5 sm:p-6">
@@ -42,18 +73,23 @@ export function ActivityFeed({limit = 25}: {limit?: number}) {
           ) : null
         }
       >
-        On-chain activity
+        {title}
       </SectionHeading>
 
       {error ? (
-        <Note tone="warn">
-          <span className="mb-3 block">
-            {error.title} {error.hint ?? ""} The poll loop is still running.
-          </span>
-        </Note>
+        <div className="mb-4">
+          <ReadErrorNote
+            error={error}
+            tone="warn"
+            lead={scanned ? "The last poll failed" : "Could not read the event log"}
+          />
+          <Note tone="warn">
+            <span className="mt-1 block">The poll loop is still running and retries on its own.</span>
+          </Note>
+        </div>
       ) : null}
 
-      {loading && events.length === 0 ? (
+      {loading && noneFound ? (
         <ul className="space-y-3">
           {[0, 1, 2, 3].map((row) => (
             <li key={row} className="flex items-center gap-3">
@@ -62,11 +98,21 @@ export function ActivityFeed({limit = 25}: {limit?: number}) {
             </li>
           ))}
         </ul>
-      ) : events.length === 0 ? (
-        <EmptyState title="No vault events in the windows read">
-          Nothing has happened in the vault&apos;s opening blocks or in the last{" "}
-          {MAX_LOG_BLOCK_SPAN.toString()} blocks.
-        </EmptyState>
+      ) : noneFound ? (
+        answered ? (
+          holdId === undefined ? (
+            <EmptyState title="No vault events in the windows read">
+              Nothing has happened in the vault&apos;s opening blocks or in the last{" "}
+              {MAX_LOG_BLOCK_SPAN.toString()} blocks.
+            </EmptyState>
+          ) : (
+            <EmptyState title={`No events for hold #${holdId} in the windows read`}>
+              This hold&apos;s history falls outside the two windows this feed reads — the
+              vault&apos;s opening blocks and the last {MAX_LOG_BLOCK_SPAN.toString()}. The hold
+              state above comes from <span className="font-mono">getHold</span> and is unaffected.
+            </EmptyState>
+          )
+        ) : null
       ) : (
         <ol className="divide-y divide-line">
           {events.map((event) => (
@@ -109,8 +155,27 @@ export function ActivityFeed({limit = 25}: {limit?: number}) {
           two bounded windows — the vault&apos;s opening blocks and the most recent{" "}
           {MAX_LOG_BLOCK_SPAN.toString()} — rather than a backfill that gets slower every day. Hold
           state above comes from <span className="font-mono">getHold</span>, never from these logs.
+          {holdId === undefined ? null : ` Filtered to hold #${holdId}.`}
         </span>
       </Note>
     </Card>
   );
+}
+
+/**
+ * The hold an event belongs to, or `undefined` for the mandate events.
+ *
+ * `MandateGranted` and `MandateRevoked` are scoped to a merchant/agent pair
+ * rather than to a hold, so they carry no id and cannot belong to one. The
+ * discriminated union is what makes that a compile-time fact rather than an
+ * optional-property guess.
+ */
+function eventHoldId(event: Hold8Event): bigint | undefined {
+  switch (event.name) {
+    case "MandateGranted":
+    case "MandateRevoked":
+      return undefined;
+    default:
+      return event.id;
+  }
 }
