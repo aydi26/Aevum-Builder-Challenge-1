@@ -50,7 +50,11 @@ jobs:
       # to compile.
       - uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: stable
+          # Pinned, not `stable`. `stable` resolves through
+          # github.com/foundry-rs/foundry/releases/latest, so CI silently tracked
+          # every Foundry release — a breaking change upstream would have broken
+          # our build with no commit of ours. Bump deliberately.
+          version: v1.10.1
 
       # actions/setup-python — an isolated interpreter. Ubuntu's system Python
       # is PEP-668 "externally managed" and refuses a plain `pip install`.
