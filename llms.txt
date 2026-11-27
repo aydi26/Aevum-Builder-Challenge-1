@@ -1,0 +1,170 @@
+# Hold8 — authorize / capture / void for tUSD8 on the Aevum testnet
+
+Hold8 is an escrowed payment hold. A payer calls `authorize` to move tUSD8 into the
+`PreAuthVault` contract in favour of a merchant, under a mandatory expiry. The merchant
+captures part or all of it, repeatedly, before that expiry. Everything un-captured returns
+to the payer on void, on the capture that closes the hold, or when anyone reclaims it after
+expiry. A merchant may delegate capture authority to an agent under an on-chain mandate
+bounded by a per-capture cap, a cumulative cap, a hard expiry and instant revocation.
+
+Status: Aevum testnet only (chain 44005). tUSD8 is a test token with no value. Nothing is
+deployed to any mainnet, nothing has been audited, and the vault is not yet deployed to
+Aevum either — see "Contract address and RPC". MIT licensed.
+
+## Tokens and amounts
+
+- tUSD8 is the only asset the vault escrows. ERC-20, address
+  `0x456569838f1d43009A91ebA4263147Afd7233483`, **6 decimals** (verified live on chain).
+- All amounts in this API are **integer strings in base units**. `1 tUSD8 == "1000000"`.
+  `200.00 tUSD8 == "200000000"`. `0.01 tUSD8 == "10000"`.
+- Never use an 18-decimal helper (`parseEther`, `1 ether`, `toWei`) on a tUSD8 amount: it
+  overstates by 10^12. Use `parseUnits(x, 6)`, or `tusd8()` / `formatTusd8()` from
+  `@aevum/sdk`. `amount` and `captured` are `uint128`; larger reverts `AmountTooLarge`.
+- Gas is paid in **tQDAY**, the native coin, 18 decimals. It is a **separate balance** from
+  tUSD8. An account can hold plenty of tUSD8 and still be unable to send a transaction.
+- Timestamps (`expiry`) are `uint64` unix seconds.
+
+## Contract address and RPC
+
+- Vault address: read `HOLD8_VAULT` from the environment, else the `vault` field of
+  `contracts/deployments/44005.json`. **Neither exists yet — the vault is not yet
+  deployed.** Do not hard-code an address; there is none to hard-code.
+- RPC (HTTPS): `https://rpc-test.qday.info`. Chain id 44005. Block time ~1 s.
+- Explorer: `https://explorer-test.qday.info` (Blockscout) — `/tx/<hash>`,
+  `/address/<addr>`, `/token/<addr>`.
+- **No public WebSocket. `eth_subscribe` returns `{"code":-32000,"message":"notifications
+  not supported"}`. Poll `eth_getLogs`.** Max range is 1000 blocks
+  (`toBlock - fromBlock <= 1000`); 1001 or more, and `fromBlock:"0x0"` with
+  `toBlock:"latest"`, fail with `block range too large, max range: 1000`. Omitting the
+  bounds entirely returns `{"result":[]}` with **no error** — always set them explicitly.
+  `eth_newFilter` / `eth_getFilterChanges` work for the live tail.
+- **Views need no key: `eth_call`.** Every method under "View methods" is free and
+  signature-less. Only the methods under "Change methods" need a funded signer.
+
+## View methods
+
+- `token() -> address` — the escrowed ERC-20. Immutable. On Aevum this is tUSD8. The
+  public immutable `asset()` returns the same value.
+- `maxHoldDuration() -> uint64` — longest hold the vault will open: 30 days (`2592000`).
+  The constant `MAX_HOLD_DURATION()` returns the same value.
+- `totalHeld() -> uint256` — sum of `amount - captured` over every `Active` hold. What the
+  vault owes.
+- `getHold(uint256 id) -> (address payer, uint64 expiry, uint8 state, address merchant,
+  uint128 amount, uint128 captured)` — the full record. An id never opened returns zeroes.
+- `remaining(uint256 id) -> uint128` — still capturable or returnable. Zero once terminal.
+- `getMandate(address merchant, address agent) -> (uint128 perCaptureCap, uint128 totalCap,
+  uint128 spent, uint64 expiry, bool revoked)` — `expiry == 0` means never granted.
+- `mandateHeadroom(address merchant, address agent) -> uint128` — what the agent may
+  capture in one call right now. Zero if revoked, expired, or the cumulative cap is spent.
+- `nextHoldId() -> uint256` — the id the next `authorize` will use. Ids start at 1.
+- `stats() -> (uint64 holdsOpened, uint64 holdsCaptured, uint64 holdsVoided, uint64
+  holdsReclaimed, uint128 totalAuthorized, uint128 totalCaptured, uint128 totalReturned,
+  uint128 totalAgentCaptured)` — activity counters, verifiable without indexing logs.
+- `solvency() -> (uint256 balance, uint256 owed, bool healthy)` — `healthy` is
+  `balance >= owed` and must be true in every block.
+
+## Change methods (signed)
+
+Each entry lists every named revert it can raise, in the order the contract checks them.
+All of them additionally revert `ReentrancyGuardReentrantCall()` on reentry, and bubble the
+ERC-20's own failure (insufficient balance or allowance) from `transferFrom`.
+
+- `authorize(address merchant, uint256 amount, uint64 expiry) -> uint256 id` — payer.
+  Pulls `amount` tUSD8 from the caller (who must have approved the vault first) and opens
+  an `Active` hold. Credits what actually arrived, not what was asked for.
+  Reverts: `ZeroAddress()`, `MerchantIsPayer()`, `ZeroAmount()`,
+  `ExpiryInPast(expiry, nowTs)`, `ExpiryTooFar(expiry, maxExpiry)`, `NoTokensReceived()`,
+  `AmountTooLarge(amount)`.
+- `increaseAuthorization(uint256 id, uint256 extra)` — payer only. Grows a live hold rather
+  than opening a second one. Reverts: `HoldNotActive(id, state)`,
+  `HoldExpired(id, expiry)`, `NotPayer(id, caller)`, `ZeroAmount()`, `NoTokensReceived()`,
+  `AmountTooLarge(amount)`.
+- `capture(uint256 id, uint256 amount)` — merchant, or an agent inside its mandate. Pays
+  `amount` to the hold's merchant. The hold stays `Active` while a remainder exists and
+  becomes `Captured` when a capture exhausts it. Must be strictly before expiry.
+  Reverts: `HoldNotActive(id, state)`, `HoldExpired(id, expiry)`, `ZeroAmount()`,
+  `AmountTooLarge(amount)`, `CaptureExceedsRemaining(id, requested, remaining)`, and when
+  the caller is not the merchant: `NotAuthorizedToCapture(id, caller)`,
+  `MandateIsRevoked(merchant, agent)`, `MandateHasExpired(merchant, agent, expiry)`,
+  `ExceedsPerCaptureCap(requested, perCaptureCap)`, `ExceedsTotalCap(wouldSpend, totalCap)`.
+- `captureAndClose(uint256 id, uint256 amount)` — merchant or agent. Captures `amount` and
+  returns the remainder to the payer in the same transaction, closing the hold. The
+  checkout path. Same reverts as `capture`.
+- `void(uint256 id)` — merchant only. Returns the whole remainder to the payer and closes
+  the hold. Allowed before **and** after expiry: the destination is the payer either way.
+  Reverts: `HoldNotActive(id, state)`, `NotMerchant(id, caller)`.
+- `reclaim(uint256 id)` — **anyone**, at or after expiry. Returns the remainder to the
+  recorded payer; the caller gains nothing but the gas bill, which is what lets a keeper
+  unwind expired holds. Reverts: `HoldNotActive(id, state)`,
+  `HoldNotYetExpired(id, expiry)`.
+- `grantMandate(address agent, uint128 perCaptureCap, uint128 totalCap, uint64 expiry)` —
+  merchant. Lets `agent` capture on the caller's holds within hard caps. A re-grant
+  overwrites the mandate and **resets `spent` to zero**. Reverts: `ZeroAddress()`,
+  `AgentIsMerchant()`, `InvalidMandateCaps(perCaptureCap, totalCap)`,
+  `ExpiryInPast(expiry, nowTs)`, `ExpiryTooFar(expiry, maxExpiry)`.
+- `revokeMandate(address agent)` — merchant. Immediate and unconditional, effective in the
+  same block, no agent cooperation. Reverts rather than silently doing nothing:
+  `NoMandate(merchant, agent)`, `MandateIsRevoked(merchant, agent)`.
+
+## Mandate rules
+
+A capture by anyone other than the hold's merchant must satisfy **all** of: a mandate
+exists (`expiry != 0`), it is not revoked, `block.timestamp < mandate.expiry`,
+`amount <= perCaptureCap`, and `spent + amount <= totalCap`. `spent` increases only here,
+and only on a successful capture. A mandated agent can move money **from a hold its
+merchant already owns** **to that merchant**, and do nothing else: it cannot choose a
+destination, open a hold, top one up, void one, grant or revoke a mandate, or touch another
+merchant's holds. The blast radius of a leaked agent key is `totalCap - spent`, on chain.
+
+## Hold states
+
+`0 None` (never opened) · `1 Active` (the only mutable state) · `2 Captured` · `3 Voided` ·
+`4 Reclaimed`. States 2, 3 and 4 are terminal: a hold in any of them can never change again.
+Reachable transitions: `None -> Active` by `authorize`; `Active -> Active` by
+`increaseAuthorization` or a `capture` that leaves a remainder; `Active -> Captured` by a
+capture that exhausts the hold or by `captureAndClose`; `Active -> Voided` by `void`;
+`Active -> Reclaimed` by `reclaim` at or after expiry.
+
+## Errors
+
+21 named errors, no revert strings. The error **name** is the user-facing message: the
+frontend de-camel-cases it (`humanizeTxError` in `@aevum/sdk`), so `HoldExpired` renders as
+"Hold expired." and raw hex never reaches a user.
+
+Argument validation: `ZeroAmount()`, `ZeroAddress()`, `MerchantIsPayer()`,
+`AmountTooLarge(uint256)`, `ExpiryInPast(uint64,uint64)`, `ExpiryTooFar(uint64,uint64)`,
+`InvalidMandateCaps(uint128,uint128)`, `AgentIsMerchant()`. Hold lifecycle:
+`HoldNotActive(uint256,uint8)`, `HoldExpired(uint256,uint64)`,
+`HoldNotYetExpired(uint256,uint64)`, `CaptureExceedsRemaining(uint256,uint128,uint128)`.
+Authority: `NotPayer(uint256,address)`, `NotMerchant(uint256,address)`,
+`NotAuthorizedToCapture(uint256,address)`, `NoMandate(address,address)`. Mandate limits:
+`MandateIsRevoked(address,address)`, `MandateHasExpired(address,address,uint64)`,
+`ExceedsPerCaptureCap(uint128,uint128)`, `ExceedsTotalCap(uint128,uint128)`. Token
+behaviour: `NoTokensReceived()`.
+
+Events, for log-based indexing: `HoldAuthorized(id, payer, merchant, amount, expiry)`,
+`AuthorizationIncreased(id, extra, newAmount)`, `HoldVoided(id, payer, returned)`,
+`HoldCaptured(id, merchant, by, amount, totalCaptured, isAgent, closed)`,
+`HoldReclaimed(id, payer, by, returned)`, `MandateRevoked(merchant, agent, spentAtRevocation)`,
+`MandateGranted(merchant, agent, perCaptureCap, totalCap, expiry)`.
+
+## API
+
+There is no HTTP API yet. A health endpoint at `/api/health`, and this file served at
+`/llms.txt`, are planned for the Next.js app in `app/`; neither is implemented and the app
+is not deployed. Until then the contract **is** the API: `eth_call` every view above
+against `https://rpc-test.qday.info`, with the ABI that `forge build` writes to
+`contracts/out/PreAuthVault.sol/PreAuthVault.json`.
+
+## Layout
+
+- `contracts/src/PreAuthVault.sol` — the implementation. No owner, no pause, no upgrade.
+  `contracts/src/interfaces/IPreAuthVault.sol` — the interface alone (18 functions,
+  7 events, 21 errors, fully documented); integrate against this.
+  `contracts/src/AevumConstants.sol` — chain id, tUSD8 address and decimals.
+- `contracts/test/` — scenario tests. `forge test -vv` prints each flow in plain English.
+- `packages/aevum-sdk/` — MIT TypeScript SDK: chain definition, `tusd8()`/`formatTusd8()`,
+  `waitForReceiptResilient`, `humanizeTxError`, explorer link builders. viem only.
+- `scripts/check-network.ts` — `pnpm check:network [address]`. Asserts the chain facts.
+- `docs/SPEC-PREAUTH.md` state machine and invariants · `docs/AEVUM.md` verified chain
+  reference · `docs/FRICTION-LOG.md` what broke and why · `docs/ARCHITECTURE.md` diagrams.
