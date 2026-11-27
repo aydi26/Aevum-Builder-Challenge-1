@@ -2,6 +2,7 @@
 
 import {
   fetchHold8Logs,
+  humanizeReadError,
   MAX_LOG_BLOCK_SPAN,
   watchHold8Events,
   type FriendlyError,
@@ -14,7 +15,6 @@ import {useEffect, useRef, useState} from "react";
 
 import {publicClient, VAULT_ADDRESS, VAULT_DEPLOY_BLOCK} from "./contracts";
 import {HOLD8_QUERY_ROOT} from "./queries";
-import {humanizeReadError} from "./readError";
 
 /**
  * The vault's event log, read the only way this chain allows.

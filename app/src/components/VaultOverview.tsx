@@ -1,11 +1,10 @@
 "use client";
 
-import {shortenHex} from "@aevum/sdk";
+import {humanizeReadError, shortenHex} from "@aevum/sdk";
 import {useState} from "react";
 
 import {addressLink, blockLink, RPC_URL, VAULT_ADDRESS} from "@/lib/contracts";
 import {useVaultOverview} from "@/lib/queries";
-import {humanizeReadError} from "@/lib/readError";
 
 import {Card, Money, Note, Pill, ReadErrorNote, SectionHeading, Shimmer, Stat} from "./ui";
 

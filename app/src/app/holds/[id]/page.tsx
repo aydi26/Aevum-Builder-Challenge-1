@@ -1,6 +1,6 @@
 "use client";
 
-import {AEVUM_CHAIN_ID} from "@aevum/sdk";
+import {AEVUM_CHAIN_ID, humanizeReadError} from "@aevum/sdk";
 import Link from "next/link";
 import {useParams} from "next/navigation";
 
@@ -8,7 +8,6 @@ import {ActivityFeed} from "@/components/ActivityFeed";
 import {HoldCard} from "@/components/HoldCard";
 import {Card, EmptyState, Note, ReadErrorNote, Shimmer} from "@/components/ui";
 import {useHold} from "@/lib/queries";
-import {humanizeReadError} from "@/lib/readError";
 import {useNowSeconds} from "@/lib/time";
 
 /**
