@@ -64,7 +64,12 @@ jobs:
         id: slither
         if: steps.sources.outputs.count != '0'
         continue-on-error: true
-        uses: crytic/slither-action@v0
+        #
+        # Pinned to an exact version, unlike every other action here: crytic
+        # publishes no moving `v0` major tag, so `@v0` fails to resolve at all
+        # ("unable to find version `v0`"). The github-actions dependabot entry
+        # will offer the bump when 0.4.3 lands.
+        uses: crytic/slither-action@v0.4.2
         with:
           target: .
           slither-config: slither.config.json
