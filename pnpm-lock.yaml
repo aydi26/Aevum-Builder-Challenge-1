@@ -28,6 +28,25 @@ importers:
         specifier: ^5.7.2
         version: 5.9.3
 
+  agent:
+    dependencies:
+      '@aevum/sdk':
+        specifier: workspace:*
+        version: link:../packages/aevum-sdk
+      dotenv:
+        specifier: ^16.4.7
+        version: 16.6.1
+      viem:
+        specifier: ^2.21.54
+        version: 2.58.1(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@4.6.7)
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.5
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+
   app:
     dependencies:
       '@aevum/sdk':
