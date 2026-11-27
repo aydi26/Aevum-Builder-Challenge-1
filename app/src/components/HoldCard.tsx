@@ -14,10 +14,13 @@ import {AddressLink, Card, CaptureBar, Money, Stat} from "./ui";
  * One hold, readable in a glance.
  *
  * The numbers are right-aligned and tabular so a column of them lines up on the
- * decimal point, the capture bar answers "how far through is this" without
- * reading three figures, and the expiry is given twice — absolute UTC, because
- * that is the consensus fact, and relative, because that is what a human
- * actually parses.
+ * decimal point, and the capture bar answers "how far through is this" without
+ * reading three figures.
+ *
+ * A **live** hold's expiry is given twice — absolute UTC, because that is the
+ * consensus fact, and relative, because that is what a human actually parses. A
+ * terminal hold gets the absolute date only; see the comment at the expiry line
+ * for why the relative half is dropped rather than rephrased.
  */
 export function HoldCard({
   hold,
@@ -99,19 +102,34 @@ export function HoldCard({
       <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-line pt-3">
         <p className="text-xs text-ink-soft">
           {/*
-            A closed hold still carries the expiry it was opened with, and
-            saying "expires in 7 days" about a hold that was voided yesterday
-            reads as a bug. Terminal holds get the past tense.
+            A closed hold still carries the expiry it was opened with, and that
+            expiry is very often still in the future — a hold voided an hour ago
+            can easily have been opened with a week to run. So a terminal hold
+            gets the past-tense verb *and no relative parenthetical at all*:
+            "expiry was 4 December 2026 (in 7 days)" is the same bug the verb
+            was meant to fix, one clause later.
+
+            Dropped rather than re-based on the terminal event, because the
+            `Hold` struct records no closing timestamp — there is no "voided 54
+            minutes ago" to be had from `getHold`, and inventing one from the
+            event log would be a different number from the one beside it. For a
+            closed hold the deadline is a fact about a window that no longer
+            matters, and the absolute date says that completely.
           */}
           <span className="font-medium">
             {!active ? "expiry was" : expired ? "expired" : "expires"}
           </span>{" "}
           <time dateTime={isoFromUnix(hold.expiry)} className="tabular">
             {formatExpiry(hold.expiry)}
-          </time>{" "}
-          <span className={active && expired ? "text-warn" : undefined}>
-            ({formatRelative(hold.expiry, now)})
-          </span>
+          </time>
+          {active ? (
+            <>
+              {" "}
+              <span className={expired ? "text-warn" : undefined}>
+                ({formatRelative(hold.expiry, now)})
+              </span>
+            </>
+          ) : null}
         </p>
         {VAULT_ADDRESS ? (
           <a
