@@ -30,21 +30,11 @@ jobs:
         with:
           submodules: recursive
 
-      # pnpm/action-setup — installs pnpm. No `version:` input on purpose:
-      # the action errors out (ERR_PNPM_BAD_PM_VERSION) if a version is given
-      # here AND package.json#packageManager is set, which it is
-      # (pnpm@11.12.0). Letting packageManager be the single source of truth
-      # also keeps CI on the exact pnpm the lockfile was written with.
-      - uses: pnpm/action-setup@v6
-      # actions/setup-node — Node 20 (package.json#engines) + pnpm store cache.
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 20
-          cache: pnpm
-
-      # OpenZeppelin lives in node_modules and is reached through the
-      # foundry.toml remapping, so install before anything compiles.
-      - run: pnpm install --frozen-lockfile
+      # ./.github/actions/setup-pnpm — Node 20, the pinned pnpm, the pnpm
+      # store cache, and `pnpm install --frozen-lockfile`. Installing before
+      # any forge command is mandatory: OpenZeppelin is resolved from
+      # node_modules through the foundry.toml remapping.
+      - uses: ./.github/actions/setup-pnpm
 
       # Hold8 does not exist yet. Until it does there is nothing to analyse and
       # Slither would either no-op or error on an empty source set, so skip
