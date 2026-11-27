@@ -113,9 +113,15 @@ function hexToNumber(hex: string): number | null {
 export async function GET(): Promise<Response> {
   const startedAt = Date.now();
 
-  const [chainIdResult, decimalsResult] = await Promise.all([
+  const [chainIdResult, decimalsResult, vaultCodeResult] = await Promise.all([
     rpcCall("eth_chainId", []),
     rpcCall("eth_call", [{to: tusd8Address, data: DECIMALS_SELECTOR}, "latest"]),
+    // Resolving an address proves a config file; only code at it proves a
+    // deployment. A reviewer being told "ok" by an endpoint pointed at an
+    // address with nothing on it is the one false positive worth a round trip.
+    VAULT_ADDRESS === null
+      ? Promise.resolve<RpcResult>({ok: false, error: "no vault address to probe"})
+      : rpcCall("eth_getCode", [VAULT_ADDRESS, "latest"]),
   ]);
 
   const rpcLatencyMs = Date.now() - startedAt;
@@ -138,9 +144,18 @@ export async function GET(): Promise<Response> {
   /**
    * `failures` are the things that make this deploy wrong, not merely
    * incomplete. They drive the HTTP 503 that makes `curl --fail` fail a
-   * deploy in CI. `warnings` are survivable gaps — most importantly a vault
-   * that has not been deployed yet, which is the expected state today and
-   * must not block anything.
+   * deploy in CI, **and they are the only input to `status`**. `warnings` are
+   * survivable gaps — most importantly a vault that has not been deployed yet,
+   * which is the expected state today and must not block anything.
+   *
+   * The distinction used to be blurred: any warning downgraded `status` to
+   * `degraded`, and a pristine clone has six unset `NEXT_PUBLIC_*` variables
+   * that are warnings by design, because `lib/contracts.ts` resolves every one
+   * of them from the committed registry or `@aevum/sdk`. So the one state a
+   * reviewer is guaranteed to see first — `git clone`, `pnpm build`,
+   * `curl /api/health` — reported `degraded` with an empty `failures` array
+   * while the app worked perfectly. A status field that cries wolf on the happy
+   * path teaches a reader to ignore it, which costs more than it ever saved.
    */
   const failures: string[] = [];
   if (!rpcReachable) failures.push(`RPC ${rpcUrl} is unreachable: ${rpcError ?? "unknown error"}`);
@@ -169,26 +184,58 @@ export async function GET(): Promise<Response> {
    * override is the opposite case and stays a failure — see `contracts.ts`.
    */
   const softWarnings = [...warnings];
+
+  /**
+   * `true` only if the chain confirmed code at the resolved vault, `false` if
+   * it confirmed there is none, `null` if nobody could be asked — three
+   * distinguishable answers, because "there is no contract there" is a broken
+   * deploy while "we could not reach the node to find out" is already reported
+   * as the unreachable RPC above and must not be counted twice.
+   */
+  let vaultHasCode: boolean | null = null;
+
   if (VAULT_OVERRIDE_INVALID) {
     failures.push(
       "NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS is set to something that is not a usable vault address",
     );
   } else if (VAULT_ADDRESS === null) {
+    // In production `inspectEnv()` has already made the unset variable a
+    // problem, hence a failure, so this stays a warning only where it is the
+    // expected state: a clone with nothing deployed yet.
     softWarnings.push(
       "PreAuthVault address is not configured anywhere — authorize/capture is unavailable",
     );
-  } else if (!env.vaultAddress) {
-    softWarnings.push(
-      `PreAuthVault resolved from the committed deployment registry (${VAULT_ADDRESS}); ` +
-        "set NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS to pin it explicitly",
-    );
+  } else {
+    if (vaultCodeResult.ok) {
+      vaultHasCode = vaultCodeResult.value !== "0x" && vaultCodeResult.value !== "0x0";
+      if (!vaultHasCode) {
+        failures.push(`No contract code at the PreAuthVault address ${VAULT_ADDRESS}`);
+      }
+    } else if (rpcReachable) {
+      softWarnings.push(`Could not confirm the vault has code: ${vaultCodeResult.error}`);
+    }
+
+    if (!env.vaultAddress) {
+      softWarnings.push(
+        `PreAuthVault resolved from the committed deployment registry (${VAULT_ADDRESS}); ` +
+          "set NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS to pin it explicitly",
+      );
+    }
   }
 
   const healthy = failures.length === 0;
   const body = {
-    // Two values by design. The HTTP status tells you whether a `degraded`
-    // deploy is still usable (200) or broken (503); `failures` says why.
-    status: healthy && softWarnings.length === 0 ? "ok" : "degraded",
+    /**
+     * `ok` means every check this endpoint can make passed: the RPC answered,
+     * it is chain 44005, tUSD8 reports 6 decimals, and there is code at the
+     * vault. `degraded` means one of those failed — or, in production, that a
+     * variable which must be explicit there is missing.
+     *
+     * Warnings deliberately do not reach this field. They stay in `warnings`
+     * below, where "running on documented defaults" is readable without being
+     * mistaken for "something is wrong".
+     */
+    status: healthy ? "ok" : "degraded",
     checkedAt: new Date().toISOString(),
     failures,
     warnings: softWarnings,
@@ -222,6 +269,8 @@ export async function GET(): Promise<Response> {
       preAuthVault: VAULT_ADDRESS,
       preAuthVaultSource:
         VAULT_ADDRESS === null ? null : env.vaultAddress ? "environment" : "deployment-registry",
+      // `null` = not asked or not answerable, which is not the same as `false`.
+      preAuthVaultHasCode: vaultHasCode,
     },
   } as const;
 
