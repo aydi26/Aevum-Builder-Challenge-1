@@ -157,11 +157,12 @@ describe("humanizeReadError", () => {
 
     for (const item of errors) {
       const args = item.inputs.map((input, index) =>
+        // Every error argument in this ABI is an address or an unsigned
+        // integer, and TypeScript knows it from the const ABI — a `bool` branch
+        // here is not defensive, it is unreachable code that fails typecheck.
         input.type === "address"
           ? (`0x${String(index + 1).repeat(40).slice(0, 40)}` as `0x${string}`)
-          : input.type === "bool"
-            ? false
-            : 1n,
+          : 1n,
       );
       const data = encodeErrorResult({
         abi: hold8Abi as unknown as Abi,
