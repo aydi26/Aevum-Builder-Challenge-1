@@ -4,7 +4,7 @@ This is the Aevum Builder Challenge #1 submission for **Hold8** —
 authorize / capture / void for tUSD8 on the Aevum testnet. The repo is public
 and MIT licensed; patches and bug reports are welcome.
 
-Deeper working context lives in [`CLAUDE.md`](CLAUDE.md), the state machine and
+Deeper working context lives in [`AGENTS.md`](AGENTS.md), the state machine and
 revert matrix in [`docs/SPEC-PREAUTH.md`](docs/SPEC-PREAUTH.md).
 
 ## Prerequisites
