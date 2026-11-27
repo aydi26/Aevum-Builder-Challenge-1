@@ -36,6 +36,12 @@ jobs:
       # node_modules through the foundry.toml remapping.
       - uses: ./.github/actions/setup-pnpm
 
+      # foundry-rs/foundry-toolchain — installs forge, so the build-info below
+      # is produced by the same toolchain the rest of CI uses.
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+
       # Hold8 does not exist yet. Until it does there is nothing to analyse and
       # Slither would either no-op or error on an empty source set, so skip
       # cleanly rather than leaving a permanently red workflow.
@@ -46,6 +52,18 @@ jobs:
           count=$(find contracts/src -name '*.sol' -type f 2>/dev/null | wc -l | tr -d ' ')
           echo "count=$count" >> "$GITHUB_OUTPUT"
           echo "Found $count Solidity source file(s) under contracts/src."
+
+      # Compile here rather than letting slither-action do it. Left to itself,
+      # crytic-compile runs `npm i -g pnpm && pnpm install`, which dies on the
+      # broken pnpm pin exactly like pnpm/action-setup does:
+      #   ERR_PNPM_BROKEN_PNPM_RELEASE: pnpm v11.12.0 is a broken release
+      # Building first and passing `ignore-compile` sidesteps that, and has the
+      # side benefit that Slither analyses the same artifacts the test job did.
+      # `--build-info` writes contracts/out/build-info, which is where
+      # crytic-compile reads the AST from.
+      - name: Build artifacts for Slither
+        if: steps.sources.outputs.count != '0'
+        run: forge build --build-info
 
       # crytic/slither-action — runs Slither via crytic-compile. `target` is the
       # repository root because that is the Foundry root (foundry.toml lives at
@@ -73,6 +91,7 @@ jobs:
         with:
           target: .
           slither-config: slither.config.json
+          ignore-compile: true
           sarif: results.sarif
           fail-on: none
 
