@@ -85,6 +85,47 @@ jobs:
       - name: Typecheck workspaces
         run: pnpm typecheck
 
+  # Is the Vercel project wired up at all? The `secrets` context cannot be used
+  # in a job-level `if:`, so it is read here and published as an output.
+  #
+  # Without this, every run before the project exists ends in a red "Preview
+  # deploy", and a check that always fails is a check people stop reading —
+  # which costs more than the missing deploy. Skipped is honest; failed is not.
+  configured:
+    name: Vercel configured?
+    runs-on: ubuntu-latest
+    outputs:
+      vercel: ${{ steps.probe.outputs.vercel }}
+    steps:
+      - id: probe
+        env:
+          # Only its presence is tested; the value is never printed.
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          set -uo pipefail
+          if [ -n "${VERCEL_TOKEN}" ] && [ -n "${VERCEL_ORG_ID}" ] && [ -n "${VERCEL_PROJECT_ID}" ]; then
+            echo "All three Vercel secrets are set — deploy jobs will run."
+            echo "vercel=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Vercel secrets are not set, so deploy jobs are skipped."
+            echo "Set them with the three gh secret set commands in docs/DEPLOY-VERCEL.md:"
+            echo "  VERCEL_TOKEN      $([ -n "${VERCEL_TOKEN}" ] && echo set || echo MISSING)"
+            echo "  VERCEL_ORG_ID     $([ -n "${VERCEL_ORG_ID}" ] && echo set || echo MISSING)"
+            echo "  VERCEL_PROJECT_ID $([ -n "${VERCEL_PROJECT_ID}" ] && echo set || echo MISSING)"
+            echo "vercel=false" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo "### Vercel deploy"
+            echo ""
+            if [ -n "${VERCEL_TOKEN}" ] && [ -n "${VERCEL_ORG_ID}" ] && [ -n "${VERCEL_PROJECT_ID}" ]; then
+              echo "Secrets present — preview and production deploys are enabled."
+            else
+              echo "Secrets absent — deploys skipped. See \`docs/DEPLOY-VERCEL.md\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
   changes:
     name: Detect deployable changes
     runs-on: ubuntu-latest
@@ -126,9 +167,10 @@ jobs:
 
   preview:
     name: Preview deploy
-    needs: [contracts, typecheck, changes]
+    needs: [contracts, typecheck, changes, configured]
     if: >-
       github.event_name == 'pull_request' &&
+      needs.configured.outputs.vercel == 'true' &&
       needs.changes.outputs.deployable == 'true' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -220,10 +262,11 @@ jobs:
 
   production:
     name: Production deploy
-    needs: [contracts, typecheck, changes]
+    needs: [contracts, typecheck, changes, configured]
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/main' &&
+      needs.configured.outputs.vercel == 'true' &&
       needs.changes.outputs.deployable == 'true'
     runs-on: ubuntu-latest
     environment:
