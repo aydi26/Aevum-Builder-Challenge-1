@@ -149,6 +149,95 @@ export function humanizeTxError(err: unknown): FriendlyError {
   return {code: "unknown", title: "Something went wrong with that transaction.", raw};
 }
 
+/**
+ * Turn a failed **read** into something a user can act on.
+ *
+ * Why this is separate from {@link humanizeTxError}: a read has no signature, no
+ * gas and no state change, so half of that function's vocabulary is wrong here.
+ * Its unknown-error fallback says "Something went wrong with that transaction",
+ * which an `eth_call` or an `eth_getLogs` poll was never. Saying "transaction"
+ * about a read sends a user looking for a transaction that does not exist, and
+ * an error message that misdirects is worse than a generic one.
+ *
+ * A read failing is also a different *kind* of event: nothing was attempted and
+ * nothing is pending, so the right advice is always "retry, this costs nothing"
+ * rather than "check the explorer before trying again".
+ *
+ * Shares every specific branch with {@link humanizeTxError} — a wrong network or
+ * an unreachable node reads the same either way — and only diverges where the
+ * transaction framing would lie.
+ */
+export function humanizeReadError(err: unknown): FriendlyError {
+  const friendly = humanizeTxError(err);
+
+  switch (friendly.code) {
+    case "unknown":
+      return {
+        code: "unknown",
+        title: "Couldn't read that from the chain.",
+        hint: "Nothing was sent and nothing is pending — a read is free to retry.",
+        raw: friendly.raw,
+      };
+
+    case "network":
+      return {
+        ...friendly,
+        hint: "Usually a brief testnet RPC hiccup. Retrying costs nothing.",
+      };
+
+    case "reverted":
+      // A read *can* revert: that is what `eth_call` simulation is for, and the
+      // named error is exactly the useful part. Only the hint needs changing,
+      // since "nothing was charged" implies something might have been.
+      return {
+        ...friendly,
+        hint: "This is a simulation, so nothing was sent and no gas was spent.",
+      };
+
+    case "pending_unknown":
+      // Unreachable in practice — a read has no receipt to wait for — but if a
+      // caller does route a timeout through here, "check the explorer before
+      // trying again" would be advice about a transaction that never existed.
+      return {
+        code: "network",
+        title: "The read timed out before the node answered.",
+        hint: "Nothing was sent. Retrying costs nothing.",
+        raw: friendly.raw,
+      };
+
+    default:
+      // The sixteen vault-specific buckets are already read-safe: their hints
+      // describe the rule and what to do about it ("Anyone can call reclaim…",
+      // "Split it into smaller captures…") rather than talking about charges.
+      // Passing them through unchanged is deliberate — rewriting them would
+      // throw away the most useful advice in the library.
+      //
+      // The backstop below exists because that is a property of today's
+      // wording, not a guarantee. A hint added later could easily say "nothing
+      // was charged", which is the exact wrongness this function exists to
+      // prevent, and nobody would think to update a switch in another file.
+      return stripSendFraming(friendly);
+  }
+}
+
+/**
+ * Last line of defence for {@link humanizeReadError}: no hint reaching a read
+ * may talk about charges, sends or paying twice.
+ *
+ * Deliberately a backstop and not the primary mechanism — the explicit cases
+ * above produce better wording than any rewrite could. This only catches a hint
+ * that was written for a send and reached a read anyway.
+ */
+function stripSendFraming(friendly: FriendlyError): FriendlyError {
+  if (!friendly.hint || !/charg|was sent|pay twice|transaction/i.test(friendly.hint)) {
+    return friendly;
+  }
+  return {
+    ...friendly,
+    hint: "Nothing was sent and nothing is pending — a read is free to retry.",
+  };
+}
+
 /** The custom-error or revert-string name, if the error carries one. */
 export function extractRevert(err: unknown): string | undefined {
   return extractRevertDetail(err)?.name;
