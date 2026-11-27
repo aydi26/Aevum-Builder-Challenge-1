@@ -17,36 +17,53 @@
 
 ## 2. Documentation & presentation
 
-- [ ] README with: problem → architecture diagram → core workflows → tech list
-- [ ] Env var spec (`.env.example` ✅) and testnet addresses table
-- [ ] Step-by-step reproduction instructions that actually work on a clean machine
-- [ ] Integration depth doc: how each QDay/Aevum technology is used, API examples, known constraints, roadmap
+- [x] README with: problem → prior art → runnable steps → how it works → limitations → roadmap (`README.md` ✅)
+- [x] Env var spec (`.env.example` ✅) and testnet addresses table (addresses pending deployment)
+- [x] Step-by-step reproduction instructions that actually work on a clean machine — `README.md` → "Try it", starting with the step that needs no keys
+- [x] Integration depth doc: how each QDay/Aevum technology is used, API examples, known constraints, roadmap (`docs/AEVUM.md` ✅, `README.md` → "Aevum features used" ✅)
+- [x] Machine-readable description so an agent can use the contract from one file (`llms.txt` ✅ — includes the full per-method revert matrix)
+- [x] **Written dev feedback to QDay** (`docs/FRICTION-LOG.md` ✅ — nine frictions with root causes, plus concrete asks)
 - [ ] 3–5 min video pitch + demo (required if we reach top 5; record it anyway — it sharpens the narrative)
 
 ---
 
 ## 3. Judging criteria → where we earn each point
 
-The 8 criteria, and the concrete artifact in this repo that answers each.
+**Weights, from the official challenge page — the total is 100.** Earlier
+versions of this file listed eight equal criteria; that was wrong. There are
+seven weighted ones, and **originality alone is worth 20**.
 
-| # | Criterion | How we score |
-|---|---|---|
-| 1 | **UX & presentation** | Responsive desktop/mobile UI, explicit status states (idle → signing → pending → confirmed → failed), plain-language errors mapped from revert reasons. No raw hex shown to users. |
-| 2 | **Demo clear & structured** | `docs/DEMO-SCRIPT.md` — a timed, reproducible walkthrough incl. one edge case. Every state change surfaces a **clickable explorer tx link**. |
-| 3 | **Comprehensive docs** | `README.md` + `docs/ARCHITECTURE.md` (flowcharts) + `docs/AEVUM.md` (verified addresses & constraints) + `docs/DEPLOYMENTS.md`. |
-| 4 | **Innovation & originality** | Must be **non-derivative**. See the landscape scan in `docs/IDEAS.md` — plain invoice/paylink/streaming apps are already crowded. Our differentiator must be an agentic payment primitive. |
-| 5 | **Technical quality & platform integration** | Foundry test suite incl. fuzz + revert tests, `paris` EVM target for the CDK node, resilient receipt handling with retries, session keys / spend caps / smart-account patterns implemented idiomatically. |
-| 6 | **Real-world utility** | A named target user, a business model, and a mainnet roadmap section in the README (QDay mainnet lands in February — tie the roadmap to it). |
-| 7 | **Safety, trust & controls** | Least-privilege scoped permissions, session expiry, spend caps, **instant revocation**, explicit human approval step, on-chain audit trail. Prompt-injection resistance if an LLM agent is in the loop. |
-| 8 | **Ecosystem contribution** | `packages/aevum-sdk` — a reusable, MIT-licensed TypeScript SDK for Aevum (chain def, tUSD8 helpers, resilient receipts) that any other builder can `pnpm add`. Plus written dev feedback / bug reports filed to QDay. |
+| Weight | Criterion | The concrete artifact that answers it |
+|---:|---|---|
+| **20** | **Innovation & originality** | Must be **non-derivative**. Read the correction block at the top of `docs/IDEAS.md` first: no other Challenge #1 submission implements authorize / capture / void and partial capture appears nowhere, but the hold state machine is **not** novel in the wider ecosystem (Base's Commerce Payments Protocol, March 2025, audited, on mainnet) and scoped agent mandates are the most crowded cluster in this field. Lead with the hold lifecycle; present the mandate as a safety control. State the prior art early — `README.md` → "Prior work". |
+| **15** | **UX & presentation** | Responsive desktop/mobile UI, explicit status states (idle → signing → pending → confirmed → failed), plain-language errors mapped from revert reasons via `humanizeTxError`. No raw hex shown to users. |
+| **15** | **Technical quality & platform integration** | Foundry suite incl. fuzz + revert tests, `paris` EVM target for the CDK node, resilient receipt handling that distinguishes "unknown" from "failed", chunked `eth_getLogs` with explicit bounds, spend caps enforced in the same code path that moves the money. |
+| **15** | **Real-world utility** | A named target user, a business model, and a mainnet roadmap in the README. |
+| **15** | **Safety, trust & controls** | Least-privilege scoped permissions, session expiry, spend caps, **instant revocation**, explicit human approval step, on-chain audit trail, no admin function over funds. The agent is deterministic, so there is no prompt-injection surface — say so rather than claiming resistance we never had to build. |
+| **10** | **Demo clear & structured** | `docs/DEMO-SCRIPT.md` — a timed, reproducible walkthrough incl. one edge case. Every state change surfaces a **clickable explorer tx link**. |
+| **10** | **Comprehensive docs** | `README.md` + `llms.txt` (machine-readable, with the full per-method revert matrix) + `docs/ARCHITECTURE.md` (flowcharts) + `docs/SPEC-PREAUTH.md` + `docs/AEVUM.md` (verified addresses & constraints) + `docs/DEPLOYMENTS.md`. |
 
-### Criterion 7 is the cheapest to win and the most often skipped
+**Ecosystem contribution** is not a separate weighted line on the current
+challenge page, but it is still worth building and it feeds utility and
+technical quality: `packages/aevum-sdk` is a reusable MIT TypeScript SDK for
+Aevum (chain def, tUSD8 helpers, resilient receipts, plain-language errors) that
+any other builder can `pnpm add`, and `docs/FRICTION-LOG.md` is the written dev
+feedback to QDay.
+
+### Safety & controls is the cheapest 15 points and the most often skipped
 
 Spend caps, expiry, revocation and an approval step are a few dozen lines of
 Solidity each and they map 1:1 onto a scoring line. Build them in from the
 first contract, not as a retrofit.
 
-### Reward: fast track into the mainnet builder program ahead of the February mainnet launch.
+### Prizes
+
+The challenge page reads **$800 / $500 / $200** for first, second and third.
+One competitor README claims a "$1,500 USDT pool". The two do not reconcile and
+we have not confirmed either from an authoritative statement, so this is
+**UNVERIFIED** — do not quote a prize figure in the submission or the pitch.
+Separately the page offers a fast track into the mainnet builder program ahead of
+the mainnet launch QDay has signalled for February.
 
 ---
 
@@ -55,12 +72,18 @@ first contract, not as a retrofit.
 Run on a machine that has never seen the repo:
 
 ```bash
-git clone <repo> && cd <repo>
-cp .env.example .env         # fill PRIVATE_KEY
-pnpm install
-pnpm check:network            # confirms chain 44005 + tUSD8 decimals
-pnpm --filter contracts test  # or: forge test -vvv
-pnpm dev                      # app boots, connects, shows live chain data
+git clone --recurse-submodules <repo> && cd <repo>
+cp .env.example .env     # fill PRIVATE_KEY (testnet key only)
+pnpm install             # must precede any forge command — OZ resolves from node_modules
+pnpm check:network       # confirms chain 44005 + tUSD8 decimals
+forge test -vv           # 15 tests, and the scenario logs read as English
+pnpm build               # builds @aevum/sdk; typecheck depends on it
+pnpm typecheck           # clean across all three workspace projects
+pnpm dev                 # app boots, connects, shows live chain data
 ```
+
+Two ordering constraints that bite on a clean machine, both documented in
+`AGENTS.md`: `pnpm install` before `forge build`, and `pnpm build` before
+`pnpm typecheck` (otherwise the app reports `Cannot find module '@aevum/sdk'`).
 
 If any step needs a human to "just fix it", the docs score drops.
