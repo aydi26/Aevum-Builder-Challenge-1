@@ -16,7 +16,27 @@ Explorer: <https://explorer-test.qday.info> · RPC: `https://rpc-test.qday.info`
 
 | Chain | Contract | Address | Explorer | Deploy tx | Block | Commit |
 |---|---|---|---|---|---|---|
-| Aevum Testnet (44005) | `PreAuthVault` | _not yet deployed_ | — | — | — | — |
+| Aevum Testnet (44005) | `PreAuthVault` | `0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369` | [address](https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369) | [`0xe841a8dc…282f1738`](https://explorer-test.qday.info/tx/0xe841a8dcfc542713afa6a8df3d0cd23940366ea4ba0a64a5adc70a15282f1738) | 4253874 | `2620c36` |
+
+**Source verification: passed.** Blockscout returned `Pass - Verified`. It needed
+no API key, and it needed `--verifier blockscout` explicitly because Foundry
+defaults to Sourcify and Sourcify does not support chain 44005. The exact
+invocation is under [Verifying](#verifying) below.
+
+Constructor argument: the tUSD8 address
+`0x456569838f1d43009A91ebA4263147Afd7233483`. Deployer
+`0xE7b7D74F2968697Da0545d298AD156A3e8867842`. 2,037,722 gas, which at a 7 wei
+base fee and a ~1 gwei priority fee came to about 1.6e-11 tQDAY — gas is not a
+constraint on this chain, the faucet is.
+
+Post-deploy readback, asserted by the script before it wrote this record:
+`token()` is tUSD8, `maxHoldDuration()` is 2592000 (30 days), `nextHoldId()` is
+1, `totalHeld()` is 0, and `solvency()` is `(0, 0, true)`.
+
+The commit column is the commit the deployed bytecode was built from. The source
+in this repository still compiles to that bytecode; `AevumConstants.sol` has
+changed since, but it is not in `PreAuthVault`'s compilation unit, so the
+verified artifact is unaffected.
 
 ### Columns, and where each value comes from
 
