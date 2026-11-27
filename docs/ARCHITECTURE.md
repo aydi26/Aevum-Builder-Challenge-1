@@ -100,21 +100,32 @@ revert matrix.
 stateDiagram-v2
     [*] --> Active: authorize(merchant, amount, expiry)
     Active --> Active: capture(partial) ·· increaseAuthorization(extra)
-    Active --> Captured: capture(remaining) / captureAndClose
+    Active --> Captured: capture(remaining) / captureAndClose (merchant only)
     Active --> Voided: void — merchant releases
-    Active --> Reclaimed: reclaim — after expiry, permissionless
+    Active --> Reclaimed: reclaim — at/after expiry, permissionless
     Captured --> [*]
     Voided --> [*]
     Reclaimed --> [*]
 ```
+
+Capture is reachable only **strictly before** `expiry`. Once the deadline passes
+the only transitions left are `Voided` and `Reclaimed`, both of which pay the
+payer — which is what makes the payer's guarantee unconditional rather than a
+race against the merchant.
+
+Three transitions return money to the payer, and each emits its own event so an
+indexer's log counts reconcile with `stats()`: `void` emits `HoldVoided`,
+`reclaim` emits `HoldReclaimed`, and the remainder handed back by
+`captureAndClose` emits `RemainderReleased` — not `HoldVoided`, because that hold
+ends in `Captured` and `holdsVoided` is not incremented for it.
 
 ## Trust model
 
 | Actor | Can do | Cannot do |
 |---|---|---|
 | **Payer** | Open a hold; add to it; get every un-captured cent back on void, close or expiry | Cancel a hold before expiry (that's the guarantee the merchant bought); claw back a legitimate capture |
-| **Merchant** | Capture up to the authorized amount; void early; grant and revoke agent mandates | Capture more than authorized; capture after a hold closes; redirect funds to a third party; extend a hold's expiry |
-| **Agent (mandated)** | Capture from its merchant's holds, to that merchant, within per-capture and cumulative caps, before mandate expiry | Choose a destination; open or void a hold; exceed either cap; act after revocation or expiry |
+| **Merchant** | Capture up to the authorized amount; void early (before **and** after expiry); grant and revoke agent mandates | Capture more than authorized; **capture at or after expiry**; capture after a hold closes; redirect funds to a third party; extend a hold's expiry |
+| **Agent (mandated)** | Capture from its merchant's holds, to that merchant, within per-capture and cumulative caps, before mandate expiry | Choose a destination; open, void or **close** a hold; exceed either cap; act after revocation or expiry |
 | **Anyone** | Trigger `reclaim` on an expired hold — funds go **only** to the recorded payer | Anything else |
 | **Deployer / owner** | **Nothing.** There is no admin function over funds, state, or pausing. | Move, freeze, redirect, or inspect-and-seize any hold |
 
