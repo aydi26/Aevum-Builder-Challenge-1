@@ -13,7 +13,7 @@ Built for [Aevum Builder Challenge #1](https://qday.io/builder-challenge). Testn
 - **Zero admin functions over funds.** No owner, no pause, no upgrade path, no sweep, in 8,932 bytes of runtime code (`forge build --sizes`). Money can only ever reach a hold's recorded `payer` or `merchant`. Not even the deployer is a third destination.
 - **A hold cannot be captured at or after its expiry**, and `reclaim` after expiry is **permissionless** — so a payer who lost their key is still made whole by any third party willing to pay the gas. `MAX_HOLD_DURATION` is 30 days; there is no indefinite lock.
 - **The chain facts are asserted, not quoted.** `pnpm check:network` reads chain `44005`, `tUSD8.decimals() == 6` and a live supply of 3,227,400.00 tUSD8 off the node and exits non-zero if any of it has changed. Verified again on 27 Nov 2026.
-- **Agent authority is enforced inside the vault, not beside it.** A per-capture cap, a cumulative cap, a hard expiry and instant revocation are checked in the same `_capture` path that moves the money — one place where delegated spend is accounted, not a policy contract a trusted operator composes.
+- **Four mandate controls, enforced inside the vault rather than beside it.** A per-capture cap, a cumulative cap, a hard expiry and instant revocation are all checked in the one `_capture` path that moves the money — a single place where delegated spend is accounted, not a policy contract that a trusted operator composes. Five distinct named reverts cover the ways a mandated capture can be refused: `NotAuthorizedToCapture`, `MandateIsRevoked`, `MandateHasExpired`, `ExceedsPerCaptureCap`, `ExceedsTotalCap`.
 
 ## The problem
 
