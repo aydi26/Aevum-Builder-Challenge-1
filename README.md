@@ -2,18 +2,19 @@
 
 **An escrowed payment hold for tUSD8 on the Aevum testnet: authorize a hold under a mandatory expiry, capture part or all of it, and every un-captured unit returns to the payer on void, close or expiry.**
 
-[llms.txt](./llms.txt) (machine-readable contract reference) · app — _not yet deployed_ · `/api/health` — _not yet deployed_ · vault on the [explorer](https://explorer-test.qday.info) — _not yet deployed_
+[llms.txt](./llms.txt) (machine-readable contract reference) · [**vault on the explorer**](https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369) (source-verified) · app — _not yet deployed_ · `/api/health` — _not yet deployed_
 
 Built for [Aevum Builder Challenge #1](https://qday.io/builder-challenge). Testnet only; tUSD8 is a test token with no value. MIT licensed.
 
 ## At a glance
 
-- **15 tests pass, and 9 of them are readable prose.** `forge test -vv` prints the money as money — `hotel captured 140.00, alice got 60.00 back, her balance is 860.00` — and one test prints an aligned ALLOWED/BLOCKED table of every mandate boundary. Quoted verbatim under [Try it](#1-the-contract-in-scenario-tests).
-- **21 named reverts across 18 external functions, all published.** Every rejection has its own error with its own arguments, so a UI can say *which* rule stopped a capture rather than that something did. The full matrix is in [`llms.txt`](./llms.txt) and [`docs/SPEC-PREAUTH.md`](./docs/SPEC-PREAUTH.md).
-- **Zero admin functions over funds.** No owner, no pause, no upgrade path, no sweep, in 8,932 bytes of runtime code (`forge build --sizes`). Money can only ever reach a hold's recorded `payer` or `merchant`. Not even the deployer is a third destination.
+- **240 tests pass, and 9 of them are readable prose.** `forge test -vv` prints the money as money — `hotel captured 140.00, alice got 60.00 back, her balance is 860.00` — and one test prints an aligned ALLOWED/BLOCKED table of every mandate boundary. Quoted verbatim under [Try it](#1-the-contract-in-scenario-tests). Coverage is **100% of lines, statements, branches and functions** on the vault.
+- **14 stateful invariants, proven by deliberately breaking the contract.** Seven bugs were injected one at a time — a skipped `totalHeld` decrement, a dropped cap check, a `reclaim` paying the caller instead of the payer — and each was caught, with the failing assertion recorded. A suite that has never failed is not evidence; this one has, on demand.
+- **22 named reverts across 20 external functions, all published.** Every rejection has its own error with its own arguments, so a UI can say *which* rule stopped a capture rather than that something did. The full matrix is in [`llms.txt`](./llms.txt) and [`docs/SPEC-PREAUTH.md`](./docs/SPEC-PREAUTH.md).
+- **Zero admin functions over funds.** No owner, no pause, no upgrade path, no sweep, in 8,974 bytes of runtime code (`forge build --sizes`). Money can only ever reach a hold's recorded `payer` or `merchant`. Not even the deployer is a third destination.
 - **A hold cannot be captured at or after its expiry**, and `reclaim` after expiry is **permissionless** — so a payer who lost their key is still made whole by any third party willing to pay the gas. `MAX_HOLD_DURATION` is 30 days; there is no indefinite lock.
 - **The chain facts are asserted, not quoted.** `pnpm check:network` reads chain `44005`, `tUSD8.decimals() == 6` and a live supply of 3,227,400.00 tUSD8 off the node and exits non-zero if any of it has changed. Verified again on 27 Nov 2026.
-- **Four mandate controls, enforced inside the vault rather than beside it.** A per-capture cap, a cumulative cap, a hard expiry and instant revocation are all checked in the one `_capture` path that moves the money — a single place where delegated spend is accounted, not a policy contract that a trusted operator composes. Five distinct named reverts cover the ways a mandated capture can be refused: `NotAuthorizedToCapture`, `MandateIsRevoked`, `MandateHasExpired`, `ExceedsPerCaptureCap`, `ExceedsTotalCap`.
+- **Four mandate controls, enforced inside the vault rather than beside it.** A per-capture cap, a cumulative cap, a hard expiry and instant revocation are all checked in the one `_capture` path that moves the money — a single place where delegated spend is accounted, not a policy contract that a trusted operator composes. Six distinct named reverts cover the ways a delegated capture can be refused: `NotAuthorizedToCapture`, `MandateIsRevoked`, `MandateHasExpired`, `ExceedsPerCaptureCap`, `ExceedsTotalCap`, and `AgentMayNotClose` — an agent may draw on an authorization but never destroy it.
 
 ## The problem
 
@@ -41,10 +42,11 @@ Here is what is actually different, each point checkable against the source link
 
 1. **The mandate is a hold-state invariant inside the same contract.** `PreAuthVault` stores a per-merchant, per-agent `Mandate{perCaptureCap, totalCap, spent, expiry, revoked}` and consumes it in the one `_capture` path that moves money. The Commerce Payments Protocol's `PaymentInfo` carries a single per-payment `maxAmount` — there is no cumulative ceiling across payments and no revocable delegate record in the escrow. Elsewhere (ERC-7715, Spend Permissions) the policy lives in a separate contract that a trusted operator composes. Here there is nothing to compose: the cap and the transfer are the same state transition.
 2. **A different authority model.** In `AuthCaptureEscrow`, `authorize`, `capture` and `void` are each `onlySender(paymentInfo.operator)` and `reclaim` is `onlySender(paymentInfo.payer)`. In Hold8 there is no operator role at all: the **merchant** captures and voids, the **payer** opens and tops up, and `reclaim` after expiry is **permissionless** — anyone may trigger it and the funds can only go to the recorded payer. A lost payer key cannot strand a hold, and a keeper can unwind expired holds on everyone's behalf.
-3. **Capture is barred at and after expiry**, so once the deadline passes the only reachable outcome is the money going back. Worth stating because the written spec allowed a capture any time a hold was `Active` and the implementation deliberately tightened it; worth *not* overclaiming because the Commerce Payments Protocol makes the same choice (`AfterAuthorizationExpiry`). Convergence, not novelty.
-4. **A deterministic worker, not a trusted operator.** Captures are driven by a TypeScript worker with no model in the loop and no discretion beyond what the mandate permits — not an operator EOA holding protocol-level authority over the payment's whole lifecycle.
-5. **The specification came before the code.** [`docs/SPEC-PREAUTH.md`](./docs/SPEC-PREAUTH.md) fixes the state machine, the storage layout, six numbered invariants and the revert matrix, and [`llms.txt`](./llms.txt) publishes every named revert per method in machine-readable form. That is the gap HoldSpec names, filled for an on-chain escrow.
-6. **None of this exists on Aevum.** The deployment, and the reusable [`@aevum/sdk`](./packages/aevum-sdk) that makes the chain's quirks survivable for the next builder, are the ecosystem contribution.
+3. **A mandated agent cannot destroy an authorization, only draw on it.** Capture authority and *close* authority are separate: `captureAndClose` is merchant-only and reverts `AgentMayNotClose`. This matters because closing a hold returns the whole un-captured remainder, so an agent permitted to call it could wipe out a large authorization with a trivial capture — no money reaching the agent, but the merchant losing the hold, and the damage scaling with the merchant's open holds instead of with the mandate's cumulative cap. We shipped that bug and the unit suite caught it; the fix is the sharpest form of the least-privilege claim, and it is one a value-conservation invariant cannot see, which is why it has its own test rather than being assumed covered.
+4. **Capture is barred at and after expiry**, so once the deadline passes the only reachable outcome is the money going back. Worth stating because the written spec allowed a capture any time a hold was `Active` and the implementation deliberately tightened it; worth *not* overclaiming because the Commerce Payments Protocol makes the same choice (`AfterAuthorizationExpiry`). Convergence, not novelty.
+5. **A deterministic worker, not a trusted operator.** Captures are driven by a TypeScript worker with no model in the loop and no discretion beyond what the mandate permits — not an operator EOA holding protocol-level authority over the payment's whole lifecycle.
+6. **The specification came before the code.** [`docs/SPEC-PREAUTH.md`](./docs/SPEC-PREAUTH.md) fixes the state machine, the storage layout, six numbered invariants and the revert matrix, and [`llms.txt`](./llms.txt) publishes every named revert per method in machine-readable form. That is the gap HoldSpec names, filled for an on-chain escrow.
+7. **None of this exists on Aevum.** The deployment, and the reusable [`@aevum/sdk`](./packages/aevum-sdk) that makes the chain's quirks survivable for the next builder, are the ecosystem contribution.
 
 And within this challenge specifically: a scan of the identifiable Challenge #1 repositories found **no other submission implementing authorize / capture / void**, and **partial capture appearing nowhere at all**. Three competitors reach for the card-rail analogy as motivation and none builds the primitive. Scoped agent spend mandates, by contrast, are the single most crowded cluster in the field — which is precisely why the mandate here is presented as the safety control governing *who may capture a hold*, and not as the headline. Methodology and what the scan missed: [`docs/IDEAS.md`](./docs/IDEAS.md).
 
@@ -65,7 +67,7 @@ No keys, no gas, no network. This is the fastest way to see whether the primitiv
 forge test -vv
 ```
 
-Real output from this commit — `15 tests passed, 0 failed, 0 skipped`:
+Real output from this commit — `240 tests passed, 0 failed, 0 skipped`. The nine scenario tests print this:
 
 | Line | What it shows |
 |---|---|
@@ -87,10 +89,13 @@ mandate granted: at most 60.00 per capture, 150.00 in total, hard expiry in 24h
   BLOCKED    60.00  over cumulative cap       -> revert ExceedsTotalCap(165.00, 150.00), spent stays 105.00
   BLOCKED    10.00  caller holds no mandate   -> revert NotAuthorizedToCapture
   BLOCKED     void  agent is capture-only     -> revert NotMerchant
+  BLOCKED     0.01  close would dump the rest -> revert AgentMayNotClose
   BLOCKED     5.00  after revocation          -> revert MandateIsRevoked
 ```
 
 Every BLOCKED row is the contract refusing, with a distinct named error. A sibling test spends a leaked agent key as hard as it can against a 900.00 hold and reports the blast radius: `agent key fully abused against a 900.00 hold: it extracted 100.00 and stopped`.
+
+The sixth row is there because writing this suite found a real bug. A mandated agent could call `captureAndClose`, which returns the whole un-captured remainder to the payer — so a mandate capped at 1 tUSD8 per capture could close a 500 tUSD8 hold with a one-unit capture. No money could reach the agent, so it was never theft; it was destruction of the merchant's own authorization, and the damage scaled with the merchant's open holds rather than with the mandate's cumulative cap. Closing a hold is now merchant-only.
 
 ### 2. The agent, in dry run
 
@@ -122,7 +127,7 @@ cast call $VAULT 'solvency()(uint256,uint256,bool)' --rpc-url $RPC
 
 Note the amounts: `200000000` is 200.00 tUSD8, because **tUSD8 has 6 decimals**. `parseEther`-shaped numbers are wrong by a factor of 10^12 here.
 
-**Status: not yet deployed.** `$VAULT` does not exist yet; see [Testnet deployment](#testnet-deployment). Faucets, and the gating that surprised us, are documented in [`docs/AEVUM.md`](./docs/AEVUM.md#faucets).
+`$VAULT` is `0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369` — see [Testnet deployment](#testnet-deployment), which also lists seven holds already on chain that you can read with no key at all. Faucets, and the gating that surprised us, are documented in [`docs/AEVUM.md`](./docs/AEVUM.md#faucets); budget for the ceiling being roughly 5 tUSD8 per claim, which is why the seeded amounts are in cents rather than hundreds.
 
 ### 4. The app
 
@@ -168,7 +173,7 @@ The practical claim is bounded and testable: **a leaked agent key cannot steal.*
 
 | Real, on this commit | Simulated, or not yet |
 |---|---|
-| The contract and its 21 named reverts — `forge build` and `forge test -vv` reproduce everything quoted above | Tests escrow `MockTUSD8`, a local 6-decimal mock, not the deployed tUSD8 |
+| The contract and its 22 named reverts — `forge build` and `forge test -vv` reproduce everything quoted above | Tests escrow `MockTUSD8`, a local 6-decimal mock, not the deployed tUSD8 |
 | Chain facts asserted live against the node: chain `44005`, `decimals() == 6`, supply 3,227,400.00 tUSD8, gas price 1 gwei, base fee 7 wei, ~1 s blocks | No contract of ours is deployed to Aevum yet, so there are no transaction hashes to replay |
 | `eth_getLogs` behaviour, `eth_subscribe` rejection, PUSH0 acceptance and `TLOAD` rejection — each probed over JSON-RPC, outputs in [`docs/FRICTION-LOG.md`](./docs/FRICTION-LOG.md) | The deterministic capture agent is specified but not implemented |
 | `@aevum/sdk` — chain definition, 6-decimal helpers, resilient receipts, `humanizeTxError` — builds and typechecks clean | The Next.js app is scaffolded and reads live chain state; the merchant console and payer flows are in progress |
@@ -176,12 +181,47 @@ The practical claim is bounded and testable: **a leaked agent key cannot steal.*
 
 ## Testnet deployment
 
-**Nothing is deployed yet.** This section is the one a judge should check first once it is filled, and it stays explicitly empty rather than optimistic until then.
+Live on Aevum testnet, chain id **44005**, and **source-verified on the explorer**.
 
 | Contract | Address | Explorer |
 |---|---|---|
-| `PreAuthVault` | _not yet deployed_ | — |
+| `PreAuthVault` | `0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369` | [address, verified source](https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369) |
 | tUSD8 (not ours) | `0x456569838f1d43009A91ebA4263147Afd7233483` | [token](https://explorer-test.qday.info/token/0x456569838f1d43009A91ebA4263147Afd7233483) |
+
+Deploy transaction [`0xe841a8dc…282f1738`](https://explorer-test.qday.info/tx/0xe841a8dcfc542713afa6a8df3d0cd23940366ea4ba0a64a5adc70a15282f1738), block 4,253,874, 2,037,722 gas. The machine-readable record is [`contracts/deployments/44005.json`](./contracts/deployments/44005.json).
+
+### Seven holds you can read right now
+
+The vault is seeded so a reviewer never opens an empty dashboard. Every state the UI can render exists on chain:
+
+| Hold | State | Amount |
+|---|---|---|
+| #1 | `Active`, untouched | 1.20 tUSD8 |
+| #2 | `Active`, partially captured | 0.40 of 0.95 |
+| #3 | `Captured` | 0.39 of 0.49 |
+| #4 | `Voided` | 0.75 returned |
+| #5 | `Reclaimed` after expiry | 0.18 returned |
+| #6 | `Active`, captured by a mandated agent | 0.25 under a live mandate |
+| #7 | `Active`, mandate revoked | 0.18 |
+
+Read it yourself with no key and no wallet:
+
+```bash
+cast call 0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369 \
+  'stats()((uint64,uint64,uint64,uint64,uint128,uint128,uint128,uint128))' \
+  --rpc-url https://rpc-test.qday.info
+# (7, 1, 1, 1, 4370000, 1040000, 1030000, 250000)
+
+cast call 0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369 \
+  'solvency()(uint256,uint256,bool)' --rpc-url https://rpc-test.qday.info
+# 2300000  2300000  true
+```
+
+The accounting closes by hand: **4.37 authorized = 1.04 captured + 1.03 returned + 2.30 still held**, and `solvency()` reports balance equal to what is owed.
+
+Hold #5 reached `Reclaimed` through a transaction sent from `0x3b8EFe3c178a86B056D5A74c5a117C1C9F477B86`, an address with no relationship to any hold. It received nothing and paid the gas. That is what turns "`reclaim` is permissionless and pays only the payer" from a sentence in this README into a transaction you can open.
+
+One number worth stating because it surprised us: the entire deployment cost **1.6 × 10⁻¹¹ tQDAY**. The base fee sits at 7 wei and only the ~1 gwei priority fee is real, so gas is not a meaningful constraint on this chain — the faucet is (see [`docs/AEVUM.md`](./docs/AEVUM.md#faucets)).
 
 Deployment history and the working verification command live in [`docs/DEPLOYMENTS.md`](./docs/DEPLOYMENTS.md). Source verification on the QDay explorer does work — it is Blockscout, it needs no real API key, and Foundry's default verifier is the wrong one for chain 44005. The exact invocation is in that file.
 
@@ -204,7 +244,7 @@ Measurements and the reasoning behind each row are in [`docs/AEVUM.md`](./docs/A
 
 | Path | Contents |
 |---|---|
-| `contracts/src/PreAuthVault.sol` | The vault. 8,932 bytes of runtime code, no owner. |
+| `contracts/src/PreAuthVault.sol` | The vault. 8,974 bytes of runtime code, no owner. |
 | `contracts/src/interfaces/IPreAuthVault.sol` | The interface alone — 18 functions, 7 events, 21 errors — so another implementation can target it without importing the vault. |
 | `contracts/test/` | Scenario tests written to be read, plus mocks (`MockTUSD8`, `MockFeeToken`). |
 | `packages/aevum-sdk/` | **Reusable MIT SDK for Aevum**: chain definition, tUSD8 helpers, `waitForReceiptResilient`, `humanizeTxError`, explorer links. Standalone — depends only on viem. |
@@ -228,7 +268,7 @@ Stated up front, because testnet is not mainnet.
 
 ## Roadmap
 
-1. **Deploy, verify, and record the hashes** — the deployment table above and the transaction log in [`docs/DEMO-SCRIPT.md`](./docs/DEMO-SCRIPT.md) are the first things to fill.
+1. **The app, deployed.** The contract is live and verified and the seeded holds are readable; the merchant console and the payer view that render them are not hosted yet.
 2. **The deterministic capture agent**, with the dry-run mode described above as its default.
 3. **Gasless authorize.** tUSD8 exposes both EIP-2612 `permit` and EIP-3009 `transferWithAuthorization` — we confirmed `nonces` and `authorizationState` respond on the live token — so a payer could sign once instead of approve-then-authorize.
 4. **Survive a blacklistable asset.** A per-hold fallback payout path so a blacklisted counterparty degrades one hold rather than stranding it.
