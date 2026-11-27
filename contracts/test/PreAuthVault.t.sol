@@ -1410,3 +1410,695 @@ contract PreAuthVaultReclaimTest is VaultFixture {
         vault.reclaim(id);
     }
 }
+
+/*//////////////////////////////////////////////////////////////////////////////
+                              MANDATE LIFECYCLE
+//////////////////////////////////////////////////////////////////////////////*/
+
+contract PreAuthVaultMandateTest is VaultFixture {
+    function test_grantMandate_recordsTheCapsAndStartsUnspent() public {
+        uint64 expiry = _defaultExpiry();
+
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(50), _tusd8_128(500), expiry);
+
+        IPreAuthVault.Mandate memory m = vault.getMandate(merchant, agent);
+        assertEq(m.perCaptureCap, _tusd8_128(50), "the per-capture cap is recorded");
+        assertEq(m.totalCap, _tusd8_128(500), "the cumulative cap is recorded");
+        assertEq(m.spent, 0, "a new mandate has spent nothing");
+        assertEq(m.expiry, expiry, "the hard stop is recorded");
+        assertFalse(m.revoked, "a new mandate is live");
+        assertEq(
+            vault.mandateHeadroom(merchant, agent),
+            _tusd8_128(50),
+            "headroom on a fresh mandate is the per-capture cap"
+        );
+    }
+
+    function test_grantMandate_emitsMandateGranted() public {
+        uint64 expiry = _defaultExpiry();
+
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.MandateGranted(merchant, agent, _tusd8_128(50), _tusd8_128(500), expiry);
+
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(50), _tusd8_128(500), expiry);
+    }
+
+    function test_grantMandate_isScopedToTheGrantingMerchant() public {
+        _grantMandate(50, 500);
+
+        IPreAuthVault.Mandate memory other = vault.getMandate(rivalMerchant, agent);
+        assertEq(other.expiry, 0, "a grant by one merchant must not create one for another");
+        assertEq(
+            vault.mandateHeadroom(rivalMerchant, agent),
+            0,
+            "an agent has no headroom on a merchant that never mandated it"
+        );
+    }
+
+    function test_grantMandate_withEqualCaps_succeeds() public {
+        uint64 expiry = _defaultExpiry();
+
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(100), _tusd8_128(100), expiry);
+
+        assertEq(
+            vault.mandateHeadroom(merchant, agent),
+            _tusd8_128(100),
+            "perCaptureCap == totalCap is a single-shot mandate, and is legal"
+        );
+    }
+
+    /// @dev Boundary: a mandate may run exactly as long as a hold may.
+    function test_grantMandate_expiryExactlyAtMaxHoldDuration_succeeds() public {
+        uint64 expiry = uint64(block.timestamp) + vault.MAX_HOLD_DURATION();
+
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(50), _tusd8_128(500), expiry);
+
+        assertEq(vault.getMandate(merchant, agent).expiry, expiry, "the longest mandate is allowed");
+    }
+
+    /// @dev Re-granting is a fresh mandate, `spent` included.
+    function test_grantMandate_reGranting_resetsSpentToZero() public {
+        uint256 id = _openHold(500);
+        uint64 expiry = _grantMandate(100, 200);
+        _capture(agent, id, 100);
+
+        assertEq(
+            vault.getMandate(merchant, agent).spent,
+            _tusd8_128(100),
+            "the first capture is charged to the mandate"
+        );
+
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(100), _tusd8_128(200), expiry);
+
+        IPreAuthVault.Mandate memory m = vault.getMandate(merchant, agent);
+        assertEq(m.spent, 0, "a re-grant resets spent to zero");
+        assertEq(
+            vault.mandateHeadroom(merchant, agent),
+            _tusd8_128(100),
+            "headroom after a re-grant is the full per-capture cap again"
+        );
+    }
+
+    /// @dev A re-grant is also the way back from a revocation.
+    function test_grantMandate_afterRevocation_revivesTheAgent() public {
+        uint256 id = _openHold(500);
+        uint64 expiry = _grantMandate(100, 200);
+
+        vm.prank(merchant);
+        vault.revokeMandate(agent);
+        assertEq(vault.mandateHeadroom(merchant, agent), 0, "a revoked agent has no headroom");
+
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(100), _tusd8_128(200), expiry);
+
+        assertFalse(vault.getMandate(merchant, agent).revoked, "a re-grant clears the revocation");
+        _capture(agent, id, 100);
+        assertEq(token.balanceOf(merchant), _tusd8(100), "the re-mandated agent can capture again");
+    }
+
+    function test_revokeMandate_killsTheMandateAndReportsSpentAtRevocation() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 200);
+        _capture(agent, id, 60);
+
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.MandateRevoked(merchant, agent, _tusd8_128(60));
+
+        vm.prank(merchant);
+        vault.revokeMandate(agent);
+
+        IPreAuthVault.Mandate memory m = vault.getMandate(merchant, agent);
+        assertTrue(m.revoked, "the kill switch is recorded");
+        assertEq(m.spent, _tusd8_128(60), "revocation preserves the spend record for a post-mortem");
+        assertEq(m.totalCap, _tusd8_128(200), "revocation does not rewrite the caps");
+        assertEq(vault.mandateHeadroom(merchant, agent), 0, "a revoked mandate has no headroom");
+    }
+
+    /// @dev Revocation is scoped: it must not disarm the merchant's other agents.
+    function test_revokeMandate_leavesOtherAgentsAlone() public {
+        address secondAgent = makeAddr("secondAgent");
+        uint64 expiry = _defaultExpiry();
+        _grantMandate(100, 200);
+        vm.prank(merchant);
+        vault.grantMandate(secondAgent, _tusd8_128(10), _tusd8_128(20), expiry);
+
+        vm.prank(merchant);
+        vault.revokeMandate(agent);
+
+        assertFalse(
+            vault.getMandate(merchant, secondAgent).revoked,
+            "revoking one agent must not revoke another"
+        );
+        assertEq(
+            vault.mandateHeadroom(merchant, secondAgent),
+            _tusd8_128(10),
+            "the other agent keeps its headroom"
+        );
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                                 REVERTS
+    //////////////////////////////////////////////////////////////*/
+
+    function test_grantMandate_zeroAgent_reverts() public {
+        vm.expectRevert(IPreAuthVault.ZeroAddress.selector);
+        vm.prank(merchant);
+        vault.grantMandate(address(0), _tusd8_128(50), _tusd8_128(500), _defaultExpiry());
+    }
+
+    function test_grantMandate_toItself_reverts() public {
+        vm.expectRevert(IPreAuthVault.AgentIsMerchant.selector);
+        vm.prank(merchant);
+        vault.grantMandate(merchant, _tusd8_128(50), _tusd8_128(500), _defaultExpiry());
+    }
+
+    function test_grantMandate_zeroPerCaptureCap_reverts() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.InvalidMandateCaps.selector, uint128(0), _tusd8_128(500)
+            )
+        );
+        vm.prank(merchant);
+        vault.grantMandate(agent, 0, _tusd8_128(500), _defaultExpiry());
+    }
+
+    function test_grantMandate_zeroTotalCap_reverts() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.InvalidMandateCaps.selector, _tusd8_128(50), uint128(0)
+            )
+        );
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(50), 0, _defaultExpiry());
+    }
+
+    function test_grantMandate_bothCapsZero_reverts() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.InvalidMandateCaps.selector, uint128(0), uint128(0)
+            )
+        );
+        vm.prank(merchant);
+        vault.grantMandate(agent, 0, 0, _defaultExpiry());
+    }
+
+    /// @dev A per-capture cap above the total cap is incoherent: the smaller
+    ///      number would silently govern and the merchant would believe the
+    ///      larger one.
+    function test_grantMandate_perCaptureCapAboveTotalCap_reverts() public {
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.InvalidMandateCaps.selector, _tusd8_128(501), _tusd8_128(500)
+            )
+        );
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(501), _tusd8_128(500), _defaultExpiry());
+    }
+
+    function test_grantMandate_expiryInThePast_reverts() public {
+        uint64 expiry = uint64(block.timestamp) - 1;
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.ExpiryInPast.selector, expiry, uint64(block.timestamp)
+            )
+        );
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(50), _tusd8_128(500), expiry);
+    }
+
+    function test_grantMandate_expiryExactlyNow_reverts() public {
+        uint64 expiry = uint64(block.timestamp);
+
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.ExpiryInPast.selector, expiry, expiry));
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(50), _tusd8_128(500), expiry);
+    }
+
+    function test_grantMandate_expiryOneSecondBeyondMaxHoldDuration_reverts() public {
+        uint64 maxExpiry = uint64(block.timestamp) + vault.MAX_HOLD_DURATION();
+        uint64 expiry = maxExpiry + 1;
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.ExpiryTooFar.selector, expiry, maxExpiry)
+        );
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(50), _tusd8_128(500), expiry);
+    }
+
+    /// @dev A revocation that silently did nothing would be the worst possible
+    ///      behaviour for a kill switch, so an unknown agent is an error.
+    function test_revokeMandate_withoutAMandate_reverts() public {
+        vm.expectRevert(abi.encodeWithSelector(IPreAuthVault.NoMandate.selector, merchant, agent));
+        vm.prank(merchant);
+        vault.revokeMandate(agent);
+    }
+
+    function test_revokeMandate_byAMerchantThatNeverGrantedIt_reverts() public {
+        _grantMandate(50, 500);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.NoMandate.selector, rivalMerchant, agent)
+        );
+        vm.prank(rivalMerchant);
+        vault.revokeMandate(agent);
+    }
+
+    function test_revokeMandate_twice_reverts() public {
+        _grantMandate(50, 500);
+        vm.prank(merchant);
+        vault.revokeMandate(agent);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.MandateIsRevoked.selector, merchant, agent)
+        );
+        vm.prank(merchant);
+        vault.revokeMandate(agent);
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                             MANDATE HEADROOM
+    //////////////////////////////////////////////////////////////*/
+
+    function test_mandateHeadroom_isZeroWithoutAMandate() public view {
+        assertEq(
+            vault.mandateHeadroom(merchant, agent),
+            0,
+            "an agent with no mandate may capture nothing"
+        );
+    }
+
+    function test_mandateHeadroom_isZeroWhenRevoked() public {
+        _grantMandate(50, 500);
+        vm.prank(merchant);
+        vault.revokeMandate(agent);
+
+        assertEq(vault.mandateHeadroom(merchant, agent), 0, "revocation zeroes the headroom");
+    }
+
+    function test_mandateHeadroom_isZeroWhenExpired() public {
+        uint64 expiry = _grantMandate(50, 500);
+        vm.warp(expiry);
+
+        assertEq(
+            vault.mandateHeadroom(merchant, agent),
+            0,
+            "a mandate is dead from its expiry second onwards"
+        );
+    }
+
+    function test_mandateHeadroom_isZeroWhenTheTotalCapIsExhausted() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 200);
+        _capture(agent, id, 100);
+        _capture(agent, id, 100);
+
+        assertEq(
+            vault.mandateHeadroom(merchant, agent),
+            0,
+            "an agent that spent its cumulative cap has no headroom left"
+        );
+    }
+
+    function test_mandateHeadroom_isThePerCaptureCapWhileTheTotalIsAmple() public {
+        _grantMandate(50, 500);
+
+        assertEq(
+            vault.mandateHeadroom(merchant, agent),
+            _tusd8_128(50),
+            "headroom is min(perCaptureCap, totalCap - spent) == perCaptureCap here"
+        );
+    }
+
+    function test_mandateHeadroom_isTheRemainingTotalCapWhenThatIsSmaller() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 150);
+        _capture(agent, id, 100);
+
+        assertEq(
+            vault.mandateHeadroom(merchant, agent),
+            _tusd8_128(50),
+            "headroom is min(perCaptureCap, totalCap - spent) == totalCap - spent here"
+        );
+    }
+
+    /// @dev Boundary: the last second of a mandate's life still has headroom.
+    function test_mandateHeadroom_oneSecondBeforeExpiry_isStillTheCap() public {
+        uint64 expiry = _grantMandate(50, 500);
+        vm.warp(uint256(expiry) - 1);
+
+        assertEq(
+            vault.mandateHeadroom(merchant, agent),
+            _tusd8_128(50),
+            "a mandate is live right up to its expiry"
+        );
+    }
+}
+
+/*//////////////////////////////////////////////////////////////////////////////
+                                AGENT CAPTURE
+//////////////////////////////////////////////////////////////////////////////*/
+
+contract PreAuthVaultAgentCaptureTest is VaultFixture {
+    function test_capture_byAMandatedAgent_paysTheMerchantAndNotTheAgent() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 300);
+
+        _capture(agent, id, 100);
+
+        assertEq(token.balanceOf(merchant), _tusd8(100), "an agent capture pays the merchant");
+        assertEq(
+            token.balanceOf(agent),
+            0,
+            "an agent can never be the destination: it moves money, it does not receive it"
+        );
+        assertEq(
+            vault.getMandate(merchant, agent).spent,
+            _tusd8_128(100),
+            "the capture is charged against the mandate"
+        );
+        assertEq(
+            vault.mandateHeadroom(merchant, agent),
+            _tusd8_128(100),
+            "200 of the 300 cumulative cap is still available, capped per-capture at 100"
+        );
+        _assertHeld(_tusd8(400), "after an agent capture");
+    }
+
+    function test_capture_byAnAgent_emitsHoldCapturedFlaggedAsAgentAndOpen() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 300);
+
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.HoldCaptured(
+            id, merchant, agent, _tusd8_128(100), _tusd8_128(100), true, false
+        );
+
+        vm.prank(agent);
+        vault.capture(id, _tusd8(100));
+    }
+
+    function test_captureAndClose_byAnAgent_emitsHoldCapturedFlaggedAsAgentAndClosed() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 300);
+
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.HoldCaptured(
+            id, merchant, agent, _tusd8_128(100), _tusd8_128(100), true, true
+        );
+        vm.expectEmit(address(vault));
+        emit IPreAuthVault.HoldVoided(id, payer, _tusd8_128(400));
+
+        vm.prank(agent);
+        vault.captureAndClose(id, _tusd8(100));
+    }
+
+    function test_capture_byAnAgent_countsSeparatelyInStats() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 300);
+
+        _capture(merchant, id, 40);
+        _capture(agent, id, 100);
+
+        IPreAuthVault.Stats memory s = vault.stats();
+        assertEq(s.totalCaptured, _tusd8_128(140), "totalCaptured counts both captures");
+        assertEq(
+            s.totalAgentCaptured,
+            _tusd8_128(100),
+            "totalAgentCaptured counts only the delegated one"
+        );
+    }
+
+    /// @dev Boundary: a capture of exactly the per-capture cap is allowed.
+    function test_capture_byAnAgent_ofExactlyThePerCaptureCap_succeeds() public {
+        uint256 id = _openHold(500);
+        _grantMandate(60, 300);
+
+        _capture(agent, id, 60);
+
+        assertEq(token.balanceOf(merchant), _tusd8(60), "a capture at the cap exactly is allowed");
+        assertEq(
+            vault.getMandate(merchant, agent).spent, _tusd8_128(60), "spent tracks the cap hit"
+        );
+    }
+
+    /// @dev Boundary: cumulative captures may land exactly on the total cap.
+    function test_capture_byAnAgent_landingExactlyOnTheTotalCap_succeeds() public {
+        uint256 id = _openHold(500);
+        _grantMandate(60, 100);
+
+        _capture(agent, id, 60);
+        _capture(agent, id, 40);
+
+        IPreAuthVault.Mandate memory m = vault.getMandate(merchant, agent);
+        assertEq(m.spent, _tusd8_128(100), "spent may equal totalCap exactly");
+        assertEq(m.totalCap, _tusd8_128(100), "the cap itself is unchanged");
+        assertEq(
+            vault.mandateHeadroom(merchant, agent), 0, "an exhausted mandate reports no headroom"
+        );
+        assertEq(token.balanceOf(merchant), _tusd8(100), "the merchant received both slices");
+    }
+
+    /// @dev The cumulative cap is the whole point: one more base unit is refused.
+    function test_capture_byAnAgent_oneBaseUnitPastTheTotalCap_reverts() public {
+        uint256 id = _openHold(500);
+        _grantMandate(60, 100);
+        _capture(agent, id, 60);
+        _capture(agent, id, 40);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.ExceedsTotalCap.selector, _tusd8_128(100) + 1, _tusd8_128(100)
+            )
+        );
+        vm.prank(agent);
+        vault.capture(id, ONE_BASE_UNIT);
+    }
+
+    /// @dev A mandate spans holds, so the cap has to be cumulative across them.
+    function test_capture_byAnAgent_countsSpendAcrossHolds() public {
+        uint256 first = _openHold(100);
+        uint256 second = _openHold(100);
+        _grantMandate(80, 120);
+
+        _capture(agent, first, 80);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.ExceedsTotalCap.selector, _tusd8_128(160), _tusd8_128(120)
+            )
+        );
+        vm.prank(agent);
+        vault.capture(second, _tusd8(80));
+    }
+
+    /*//////////////////////////////////////////////////////////////
+                                 REVERTS
+    //////////////////////////////////////////////////////////////*/
+
+    function test_capture_byAnAgentWithoutAMandate_reverts() public {
+        uint256 id = _openHold(500);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.NotAuthorizedToCapture.selector, id, agent)
+        );
+        vm.prank(agent);
+        vault.capture(id, _tusd8(10));
+    }
+
+    /// @dev A mandate from another merchant grants nothing here. This is the
+    ///      "least privilege" claim: an agent can only move money from a hold its
+    ///      own merchant owns.
+    function test_capture_byAnAgentMandatedByADifferentMerchant_reverts() public {
+        uint256 id = _openHold(500);
+        vm.prank(rivalMerchant);
+        vault.grantMandate(agent, _tusd8_128(100), _tusd8_128(300), _defaultExpiry());
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.NotAuthorizedToCapture.selector, id, agent)
+        );
+        vm.prank(agent);
+        vault.capture(id, _tusd8(10));
+    }
+
+    function test_capture_byARevokedAgent_reverts() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 300);
+        vm.prank(merchant);
+        vault.revokeMandate(agent);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.MandateIsRevoked.selector, merchant, agent)
+        );
+        vm.prank(agent);
+        vault.capture(id, _tusd8(10));
+    }
+
+    function test_captureAndClose_byARevokedAgent_reverts() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 300);
+        vm.prank(merchant);
+        vault.revokeMandate(agent);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.MandateIsRevoked.selector, merchant, agent)
+        );
+        vm.prank(agent);
+        vault.captureAndClose(id, _tusd8(10));
+    }
+
+    /// @dev The kill switch is immediate: a capture that would have been legal a
+    ///      second earlier is refused.
+    function test_capture_byAnAgent_immediatelyAfterRevocation_reverts() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 300);
+        _capture(agent, id, 10);
+
+        vm.prank(merchant);
+        vault.revokeMandate(agent);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(IPreAuthVault.MandateIsRevoked.selector, merchant, agent)
+        );
+        vm.prank(agent);
+        vault.capture(id, _tusd8(10));
+    }
+
+    /// @dev Boundary: the mandate dies at `block.timestamp == expiry`, not after.
+    ///      The hold outlives the mandate by weeks, so the mandate's own clock is
+    ///      unambiguously the thing being tested.
+    function test_capture_byAnAgent_atTheMandateExpiry_reverts() public {
+        uint256 id = _openHold(500, uint64(block.timestamp) + 20 days);
+        uint64 mandateExpiry = uint64(block.timestamp) + 1 days;
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(100), _tusd8_128(300), mandateExpiry);
+        vm.warp(mandateExpiry);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.MandateHasExpired.selector, merchant, agent, mandateExpiry
+            )
+        );
+        vm.prank(agent);
+        vault.capture(id, _tusd8(10));
+    }
+
+    /// @dev A mandate that outlives nothing: the hold still has a day to run, so
+    ///      the only thing stopping the agent is the mandate's own clock.
+    function test_capture_byAnAgent_afterTheMandateExpiry_reverts() public {
+        uint64 holdExpiry = uint64(block.timestamp) + 20 days;
+        uint256 id = _openHold(500, holdExpiry);
+        uint64 mandateExpiry = uint64(block.timestamp) + 1 days;
+        vm.prank(merchant);
+        vault.grantMandate(agent, _tusd8_128(100), _tusd8_128(300), mandateExpiry);
+
+        vm.warp(uint256(mandateExpiry) + 1 hours);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.MandateHasExpired.selector, merchant, agent, mandateExpiry
+            )
+        );
+        vm.prank(agent);
+        vault.capture(id, _tusd8(10));
+
+        // The merchant itself is unaffected by its agent's expired mandate.
+        _capture(merchant, id, 10);
+        assertEq(
+            token.balanceOf(merchant),
+            _tusd8(10),
+            "an expired mandate restricts the agent, not the merchant"
+        );
+    }
+
+    function test_capture_byAnAgent_abovethePerCaptureCap_reverts() public {
+        uint256 id = _openHold(500);
+        _grantMandate(60, 300);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.ExceedsPerCaptureCap.selector, _tusd8_128(60) + 1, _tusd8_128(60)
+            )
+        );
+        vm.prank(agent);
+        vault.capture(id, _tusd8(60) + ONE_BASE_UNIT);
+    }
+
+    function test_capture_byAnAgent_pastTheTotalCap_reverts() public {
+        uint256 id = _openHold(500);
+        _grantMandate(100, 150);
+        _capture(agent, id, 100);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IPreAuthVault.ExceedsTotalCap.selector, _tusd8_128(200), _tusd8_128(150)
+            )
+        );
+        vm.prank(agent);
+        vault.capture(id, _tusd8(100));
+    }
+
+    /// @dev Caps bound the agent only. The merchant can take the rest itself.
+    function test_capture_byTheMerchant_ignoresTheAgentCaps() public {
+        uint256 id = _openHold(500);
+        _grantMandate(10, 20);
+
+        _capture(merchant, id, 500);
+
+        assertEq(
+            token.balanceOf(merchant),
+            _tusd8(500),
+            "the merchant's own authority is not limited by a mandate it issued"
+        );
+        assertEq(
+            vault.getMandate(merchant, agent).spent,
+            0,
+            "a merchant capture must not be charged to the agent's budget"
+        );
+    }
+
+    /// @dev SPEC DEVIATION, pinned deliberately. `docs/SPEC-PREAUTH.md` says an
+    ///      agent "can never choose a destination, open a hold, or void one", and
+    ///      `IPreAuthVault` says a leaked agent key's "blast radius is
+    ///      `totalCap`". Neither is quite true: `captureAndClose` is reachable by
+    ///      an agent, and it releases the entire un-captured remainder. A
+    ///      one-base-unit capture therefore closes a 500 tUSD8 hold. No money can
+    ///      reach the agent — the remainder goes to the payer and the capture to
+    ///      the merchant — so this is not theft; it is a denial of the merchant's
+    ///      own authorization, with a blast radius of every live hold rather than
+    ///      `totalCap`. Reported to the contract owner; asserted here as the
+    ///      behaviour that actually ships.
+    function test_captureAndClose_byAnAgent_releasesTheWholeRemainderToThePayer() public {
+        uint256 payerBefore = token.balanceOf(payer);
+        uint256 id = _openHold(500);
+        // Caps of 1 and 2 tUSD8 against a 500 tUSD8 hold: as tight as a mandate
+        // can meaningfully be, and still enough to close the whole thing.
+        _grantMandate(1, 2);
+
+        vm.prank(agent);
+        vault.captureAndClose(id, ONE_BASE_UNIT);
+
+        assertEq(token.balanceOf(merchant), ONE_BASE_UNIT, "the agent captured a single base unit");
+        assertEq(
+            token.balanceOf(payer),
+            payerBefore - ONE_BASE_UNIT,
+            "the other 499.999999 tUSD8 was released to the payer by the agent, not the merchant"
+        );
+        assertEq(
+            uint8(vault.getHold(id).state),
+            uint8(IPreAuthVault.HoldState.Captured),
+            "the merchant's hold is closed and cannot be captured again"
+        );
+        assertEq(
+            vault.getMandate(merchant, agent).spent,
+            ONE_BASE_UNIT,
+            "only the captured base unit is charged against the mandate"
+        );
+        _assertHeld(0, "after an agent closed the hold");
+    }
+}
