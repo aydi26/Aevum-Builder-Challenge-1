@@ -9,8 +9,17 @@ revert matrix in [`docs/SPEC-PREAUTH.md`](docs/SPEC-PREAUTH.md).
 
 ## Prerequisites
 
-- **Node 20+** and **pnpm 11** (`package.json#packageManager` pins `pnpm@11.12.0`;
-  `corepack enable` is the easiest way to get the right one)
+- **Node 22.13+** and **pnpm 11**. `corepack enable pnpm` is the easiest way to
+  get the right pnpm — `package.json#packageManager` pins it.
+
+  Note that `package.json#engines` says `>=20`, but the real floor is **22.13**:
+  pnpm 11 imports `node:sqlite` and dies on Node 20 with
+  `ERR_UNKNOWN_BUILTIN_MODULE`. CI runs Node 24.
+
+  The pinned `pnpm@11.12.0` is also flagged by pnpm as a broken release
+  (`ERR_PNPM_BROKEN_PNPM_RELEASE` — the `@pnpm/exe` build shipped without a
+  binary), so some installers refuse it. corepack is unaffected because it
+  fetches the `pnpm` npm package instead.
 - **Foundry** — `curl -L https://foundry.paradigm.xyz | bash && foundryup`
 - **git with submodules** — `lib/forge-std` is a submodule:
 
