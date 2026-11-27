@@ -30,7 +30,7 @@ jobs:
         with:
           submodules: recursive
 
-      # ./.github/actions/setup-pnpm — Node 20, the pinned pnpm, the pnpm
+      # ./.github/actions/setup-pnpm — Node 24, the pinned pnpm, the pnpm
       # store cache, and `pnpm install --frozen-lockfile`. Installing before
       # any forge command is mandatory: OpenZeppelin is resolved from
       # node_modules through the foundry.toml remapping.
