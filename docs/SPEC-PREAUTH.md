@@ -41,7 +41,7 @@ stateDiagram-v2
     Active --> Active: capture(id, partial) ·· increaseAuthorization(id, extra)
     Active --> Captured: capture(id, remaining) / captureAndClose
     Active --> Voided: void(id) — merchant releases
-    Active --> Reclaimed: reclaim(id) — after expiry, permissionless
+    Active --> Reclaimed: reclaim(id) — at/after expiry, permissionless
     Captured --> [*]
     Voided --> [*]
     Reclaimed --> [*]
@@ -56,12 +56,13 @@ resurrected, which keeps the audit trail honest.
 enum HoldState { None, Active, Captured, Voided, Reclaimed }
 
 struct Hold {
-    address payer;        // who put the funds up
-    address merchant;     // who may capture
-    uint128 amount;       // total authorized (grows with incremental auth)
-    uint128 captured;     // cumulative captured, <= amount
-    uint64  expiry;       // unix seconds; after this, anyone can reclaim to payer
-    HoldState state;
+    // Field order is chosen for storage packing, not readability.
+    address   payer;      // slot 0: 160 bits
+    uint64    expiry;     // slot 0: +64  = 224 bits, unix seconds
+    HoldState state;      // slot 0: +8   = 232 bits
+    address   merchant;   // slot 1: who may capture
+    uint128   amount;     // slot 2: 128 bits, total authorized
+    uint128   captured;   // slot 2: +128 = 256 bits, cumulative, <= amount
 }
 ```
 
@@ -74,8 +75,8 @@ while keeping `amount`/`captured` in one slot and `expiry`/`state` in another.
 |---|---|---|
 | `authorize(merchant, amount, expiry) → id` | payer | pulls `amount` tUSD8 into the vault, opens an `Active` hold |
 | `increaseAuthorization(id, extra)` | payer | incremental auth — pulls more in (the hotel adds a night) |
-| `capture(id, amount)` | merchant **or** mandated agent | pays `amount` to merchant; hold stays `Active` if a remainder exists |
-| `captureAndClose(id, amount)` | merchant or agent | capture, then return the remainder to the payer in the same tx |
+| `capture(id, amount)` | merchant **or** mandated agent | pays `amount` to merchant; hold stays `Active` if a remainder exists. Must be **strictly before** `expiry` |
+| `captureAndClose(id, amount)` | **merchant only** | capture, then return the remainder to the payer in the same tx. An agent is refused: closing discards the merchant's authorization |
 | `void(id)` | merchant | returns the full remainder to the payer, closes the hold |
 | `reclaim(id)` | **anyone**, after `expiry` | returns the remainder to the payer |
 | `grantMandate(agent, perCaptureCap, totalCap, expiry)` | merchant | lets an agent capture on the merchant's holds, within caps |
@@ -105,7 +106,7 @@ A capture by an agent must satisfy **all** of: not revoked, `block.timestamp <
 expiry`, `amount <= perCaptureCap`, `spent + amount <= totalCap`, and every
 normal hold rule. Least privilege by construction: an agent can only ever move
 money *from a hold its merchant already owns* *to that merchant* — it can never
-choose a destination, open a hold, or void one.
+choose a destination, open a hold, void one, or close one.
 
 That last sentence is the answer to "what if the agent key leaks", and it should
 be said out loud in the demo.
@@ -158,6 +159,79 @@ Fuzz / invariant:
 - fuzz `(amount, captureSequence[], expiry)` → assert invariants 1, 2 and 5
 - invariant test over a random action sequence → vault solvency never breaks
 - fuzz mandate caps against random capture sequences → `spent <= totalCap`
+
+## As built: where the implementation diverged from this document (27 Nov)
+
+This specification was written before the contract. Four things changed during
+implementation. They are recorded rather than back-written, because a spec that
+silently matches the code teaches a reader nothing about which decisions were
+load-bearing.
+
+**1. Capture is barred at and after expiry.** This document allowed a capture
+any time a hold was `Active`. The implementation additionally requires
+`block.timestamp < expiry`. Without that bar a merchant could sit on a hold
+indefinitely and capture whenever it suited them, racing the payer's reclaim —
+the payer's guarantee would have been a race rather than a guarantee. `void`
+stays reachable after expiry, because its destination is the payer either way.
+
+**2. `captureAndClose` is merchant-only.** As written, this document put
+`captureAndClose` within an agent's reach and then claimed in the mandate
+section that an agent "can never choose a destination, open a hold, or void
+one". Those two statements were incompatible, and the contract shipped with the
+gap: because closing a hold returns the whole un-captured remainder, a mandate
+capped at 1 tUSD8 per capture could close a 500 tUSD8 hold with a one-unit
+capture. No money could reach the agent, so it was never theft — it was
+destruction of the merchant's own authorization, with a blast radius of every
+live hold of that merchant rather than the mandate's `totalCap`.
+
+The unit suite caught it. `captureAndClose` now reverts `AgentMayNotClose` for
+every non-merchant caller, and an agent that must settle a hold in full captures
+exactly `remaining(id)` with `capture`, which closes it without discarding
+anything. Worth knowing: **the fourteen stateful invariants do not see this
+bug.** Destroying an authorization moves no unaccounted money, so solvency,
+conservation and per-hold reconciliation all still pass. Authorization scope
+needs its own oracle; value conservation is not one.
+
+**3. A third release event.** The remainder returned by `captureAndClose` emits
+`RemainderReleased`, not `HoldVoided`. That hold ends in `Captured` and
+`stats().holdsVoided` is not incremented for it, so reusing `HoldVoided` would
+have made an indexer's count of voids disagree with the counter. There are three
+release paths and now exactly one event each.
+
+**4. Authority is checked before amount.** `_capture` validates the caller's
+authority before the remaining-amount check, so an unauthorized caller asking
+for more than the hold is told they may not capture rather than that the amount
+was too large. `increaseAuthorization` likewise reports `NotPayer` before
+`HoldExpired`: identity before timing.
+
+## Risk in the escrowed asset, which is not ours to fix
+
+The vault holds no admin powers over funds. **tUSD8 does.** It is a Circle
+`FiatTokenV2` fork behind `FiatTokenProxy`'s unstructured-storage slot —
+implementation `0xD6bE708F41b07b2F4A7B48889b8e16626e317597`, owner and
+blacklister `0x94ef5dB164e7BBf4149e298c5588C035Ea8E9C05` — with live
+`blacklist`, `pause` and `mint`, and an upgradeable implementation. Verified on
+chain, not inferred.
+
+The consequences for a vault that escrows it:
+
+- **Merchant blacklisted** → `capture` reverts on the outbound transfer. The
+  hold stays `Active` and unwinds to the payer on void or expiry, so no money is
+  lost, but the merchant cannot be paid.
+- **Payer blacklisted** → `void`, `reclaim` and the close-path refund all revert.
+  The hold cannot be unwound at all, and the escrow is stuck for as long as the
+  blacklisting stands.
+- **Token paused** → every path reverts. Expiry is evaluated at claim time
+  rather than assumed to have executed, so the guarantee is not silently lost
+  during a pause — it is merely deferred until the pause lifts.
+- **Implementation upgraded** → the token's semantics can change underneath a
+  live hold.
+
+**None of this is mitigated in the contract, and claiming otherwise would be
+false.** A pull-payment capture path would fix the first case; the second has no
+clean fix that does not hand someone the power to redirect a payer's funds,
+which is exactly the power this design refuses to hold. Documented here so the
+choice is visible rather than discovered.
 
 ## Deliberately out of scope for the hackathon
 
