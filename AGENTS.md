@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Working context for this repo. Read before editing. This is the shared file —
-tool-specific entrypoints (`CLAUDE.md` and friends) point here, so corrections
+this is the single working-context file for the repository, so corrections
 belong in this file and not in a copy.
 
 ## What this is
@@ -172,6 +172,32 @@ the UTC timestamp, and **the git commit it was built from** — that last one is
 what makes a redeploy diffable. Paste the explorer links, and confirm each one
 actually loads before publishing it. A stale or 404 address in the README reads
 as a broken submission.
+
+## Working in parallel
+
+Several tracks are usually open at once. Two rules keep them from stepping on
+each other:
+
+- **Respect file ownership.** `contracts/**`, `packages/**`, `app/**` and
+  `.github/**` each belong to whoever is building them for the duration of a
+  change; documentation and `llms.txt` are edited by the docs track. A change
+  that spans two of those is a change that wants two commits.
+- **Branch from the feature branch you are extending, not from `main`.** If the
+  thing you need does not exist on `main` yet, branching there gets you a tree
+  that cannot compile.
+
+And one rule about the facts themselves:
+
+- **Do not edit the hard facts above without a measurement.** Those values were
+  read off the node, not copied from documentation. If one looks wrong, run
+  `pnpm check:network`, or the matching `cast` / `curl` probe recorded in
+  `docs/AEVUM.md`, and change the fact *and* its measurement together.
+
+Worth reading before a first change: `docs/SPEC-PREAUTH.md` (the contract's
+contract), `docs/AEVUM.md` (what the chain actually does), `docs/FRICTION-LOG.md`
+(what already went wrong, so it does not go wrong twice), and `llms.txt` (the
+machine-readable surface, including the full per-method revert matrix — keep it
+in step with the ABI).
 
 ## Rules from the challenge that affect how we work
 

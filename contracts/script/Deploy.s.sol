@@ -38,7 +38,7 @@ import {PreAuthVault} from "../src/PreAuthVault.sol";
 ///      wrong premise costs the submission.
 ///
 ///      **Why `revert` with custom errors rather than `require` strings.**
-///      Repo convention (see CLAUDE.md), and it means the test suite can assert
+///      Repo convention (see AGENTS.md), and it means the test suite can assert
 ///      *which* check fired rather than string-matching a message. Each check
 ///      also logs a plain-language line before it runs, so the last line on the
 ///      console names the failed step even at default verbosity.
