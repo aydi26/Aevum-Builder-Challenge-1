@@ -25,6 +25,20 @@ export function LiveConsole() {
   const {data, isPending} = useVaultOverview();
   const healthy = data?.solvency.healthy;
 
+  /**
+   * A failed read is not a verdict.
+   *
+   * This guarded only on `isPending`, and react-query leaves `pending` the
+   * moment a query *errors* — so an unreachable RPC gave `data === undefined`,
+   * `healthy === undefined`, and the falsy branch rendered
+   * **UNDER-COLLATERALISED** in red next to four empty placeholders. The page
+   * was announcing that someone's escrow was broken on the strength of our own
+   * network call failing, which is the single worst thing it could say and the
+   * exact opposite of what this panel is for. `VaultOverview` had the guard
+   * right; this copy of it did not.
+   */
+  const readable = healthy !== undefined;
+
   return (
     <Reveal as="section">
       <div className="mx-auto min-w-0 max-w-2xl">
@@ -42,7 +56,7 @@ export function LiveConsole() {
             </span>
             {isPending ? (
               <Shimmer className="ml-auto h-5 w-16" />
-            ) : (
+            ) : readable ? (
               /* Explicit foregrounds rather than `text-ok`/`text-bad`: at 12px
                  those tokens measure 3.6–4.4:1 on their own tinted
                  backgrounds, and the string announcing that the vault is
@@ -56,6 +70,14 @@ export function LiveConsole() {
               >
                 <span className="size-1.5 rounded-full bg-current" />
                 {healthy ? "solvent" : "UNDER-COLLATERALISED"}
+              </span>
+            ) : (
+              /* Neutral on purpose. "We could not read it" is a statement
+                 about us, not about the vault, and it must not borrow the
+                 colour of either verdict. */
+              <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full bg-line/60 px-2.5 py-0.5 text-xs font-medium text-ink-soft">
+                <span className="size-1.5 rounded-full bg-current" />
+                could not read
               </span>
             )}
           </div>
@@ -88,10 +110,22 @@ export function LiveConsole() {
 
             <div className="h-px bg-line" />
 
-            <p className="text-xs leading-relaxed text-ink-soft">
-              <span className="font-medium text-ink">balance ≥ owed, in every block.</span> The
-              vault never lends out what it holds, so for this one the two are always equal.
-            </p>
+            {readable || isPending ? (
+              <p className="text-xs leading-relaxed text-ink-soft">
+                <span className="font-medium text-ink">balance ≥ owed, in every block.</span> The
+                vault never lends out what it holds, so for this one the two are always equal.
+              </p>
+            ) : (
+              /* Without this the rows shimmer forever and the reader is left
+                 to guess. Naming our own failure is also the honest move: the
+                 numbers above are missing because we could not fetch them,
+                 not because the vault has nothing to report. */
+              <p className="text-xs leading-relaxed text-ink-soft">
+                <span className="font-medium text-ink">This panel could not reach the chain.</span>{" "}
+                The figures above are missing because the read failed, not because the vault is
+                empty or broken — the command below answers the same question without this page.
+              </p>
+            )}
           </dl>
         </div>
 
