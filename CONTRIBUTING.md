@@ -1,6 +1,6 @@
 # Contributing
 
-This is the Aevum Builder Challenge #1 submission for **Hold8** —
+This is the Aevum Builder Challenge #1 submission for **Fiducia** —
 authorize / capture / void for tUSD8 on the Aevum testnet. The repo is public
 and MIT licensed; patches and bug reports are welcome.
 

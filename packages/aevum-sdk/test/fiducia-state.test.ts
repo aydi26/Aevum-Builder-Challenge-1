@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import {
-  Hold8ExpiryError,
+  FiduciaExpiryError,
   HoldState,
   MAX_HOLD_DURATION,
   assertValidExpiry,
@@ -11,7 +11,7 @@ import {
   holdStateLabel,
   nowSeconds,
   toHoldState,
-} from "../src/hold8.js";
+} from "../src/fiducia.js";
 import {EXPIRY} from "./fixtures.js";
 
 describe("HoldState", () => {
@@ -95,7 +95,7 @@ describe("expiryFromNow", () => {
   });
 
   it("rejects one second past the maximum", () => {
-    expect(() => expiryFromNow(MAX_HOLD_DURATION + 1n, BASE)).toThrowError(Hold8ExpiryError);
+    expect(() => expiryFromNow(MAX_HOLD_DURATION + 1n, BASE)).toThrowError(FiduciaExpiryError);
     expect(() => expiryFromNow(MAX_HOLD_DURATION + 1n, BASE)).toThrowError(
       /at most 2592000 seconds \(30 days\); got 2592001/,
     );
@@ -147,8 +147,8 @@ describe("assertValidExpiry", () => {
       assertValidExpiry(NOW - 5n, NOW);
       expect.unreachable("should have thrown");
     } catch (err) {
-      expect(err).toBeInstanceOf(Hold8ExpiryError);
-      expect((err as Hold8ExpiryError).expiry).toBe(NOW - 5n);
+      expect(err).toBeInstanceOf(FiduciaExpiryError);
+      expect((err as FiduciaExpiryError).expiry).toBe(NOW - 5n);
     }
   });
 });

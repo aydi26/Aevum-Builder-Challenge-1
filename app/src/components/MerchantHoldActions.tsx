@@ -8,7 +8,7 @@ import {
   capturableAmount,
   formatTusd8,
   labelTusd8,
-  type Hold8Check,
+  type FiduciaCheck,
 } from "@aevum/sdk";
 import {useState} from "react";
 import {useAccount, useChainId} from "wagmi";
@@ -47,13 +47,13 @@ export function MerchantHoldActions({hold, now}: {hold: IdentifiedHold; now: big
   const amount = parsed.units;
   const remaining = capturableAmount(hold);
 
-  const wallet: Hold8Check = !isConnected
+  const wallet: FiduciaCheck = !isConnected
     ? deny("Connect the merchant's wallet to settle this hold.")
     : chainId !== AEVUM_CHAIN_ID
       ? deny(`Switch your wallet to Aevum Testnet (chain ${AEVUM_CHAIN_ID}) first.`)
       : allow;
 
-  const amountCheck: Hold8Check =
+  const amountCheck: FiduciaCheck =
     amountText.trim() === ""
       ? deny("Enter the amount to capture.")
       : parsed.error !== undefined
@@ -62,13 +62,13 @@ export function MerchantHoldActions({hold, now}: {hold: IdentifiedHold; now: big
 
   // The merchant is the caller on these paths, so no mandate is involved; the
   // predicates take `undefined` and never consult one.
-  const captureRule: Hold8Check = address
+  const captureRule: FiduciaCheck = address
     ? canCapture(hold, address, undefined, now, amount)
     : deny("Connect a wallet to capture.");
-  const closeRule: Hold8Check = address
+  const closeRule: FiduciaCheck = address
     ? canCaptureAndClose(hold, address, undefined, now, amount)
     : deny("Connect a wallet to settle.");
-  const voidRule: Hold8Check = address
+  const voidRule: FiduciaCheck = address
     ? canVoid(hold, address)
     : deny("Connect a wallet to void this hold.");
 
@@ -158,7 +158,7 @@ export function MerchantHoldActions({hold, now}: {hold: IdentifiedHold; now: big
  * saying the same thing on a closed hold, so the row shares the first problem
  * that applies to all of them.
  */
-function Reason({check}: {check: Hold8Check}) {
+function Reason({check}: {check: FiduciaCheck}) {
   if (check.ok) return null;
   return <Note tone="warn">{check.reason}</Note>;
 }

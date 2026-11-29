@@ -5,7 +5,7 @@ import {
   expiryFromNow,
   formatExpiry,
   formatTusd8,
-  Hold8ExpiryError,
+  FiduciaExpiryError,
   labelTusd8,
   nowSeconds,
   TUSD8,
@@ -211,7 +211,7 @@ export type ExpiryChoice =
  *
  * The ceiling is read off the contract rather than assumed, and both
  * `expiryFromNow` and `assertValidExpiry` run here, so `ExpiryInPast` and
- * `ExpiryTooFar` are unreachable from this form. Expiry is mandatory in Hold8 —
+ * `ExpiryTooFar` are unreachable from this form. Expiry is mandatory in Fiducia —
  * there is no "no expiry" option to offer.
  */
 export function ExpiryField({
@@ -246,7 +246,7 @@ export function ExpiryField({
     try {
       onChange({expiry: expiryFromNow(seconds)});
     } catch (err) {
-      onChange({error: err instanceof Hold8ExpiryError ? err.message : String(err)});
+      onChange({error: err instanceof FiduciaExpiryError ? err.message : String(err)});
     }
   };
 
@@ -267,7 +267,7 @@ export function ExpiryField({
       assertValidExpiry(expiry);
       onChange({expiry});
     } catch (err) {
-      onChange({error: err instanceof Hold8ExpiryError ? err.message : String(err)});
+      onChange({error: err instanceof FiduciaExpiryError ? err.message : String(err)});
     }
   };
 

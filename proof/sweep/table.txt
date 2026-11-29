@@ -1,4 +1,4 @@
-Hold8 — an expired hold unwinds to its payer
+Fiducia — an expired hold unwinds to its payer
 ────────────────────────────────────────────
 
 chain      44005 (Aevum testnet) · head block 4272116 · chain time 1795795864

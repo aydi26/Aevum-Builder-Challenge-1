@@ -1,12 +1,12 @@
 import {existsSync, readFileSync} from "node:fs";
 import {describe, expect, it} from "vitest";
-import {HOLD8_EVENT_NAMES, HOLD8_RELEASE_EVENT_NAMES} from "../src/events.js";
-import {hold8Abi} from "../src/hold8.js";
+import {FIDUCIA_EVENT_NAMES, FIDUCIA_RELEASE_EVENT_NAMES} from "../src/events.js";
+import {fiduciaAbi} from "../src/fiducia.js";
 
 /**
- * The committed `hold8Abi` must match the compiled contract.
+ * The committed `fiduciaAbi` must match the compiled contract.
  *
- * `hold8Abi` is hand-formatted TypeScript rather than a JSON import, which is
+ * `fiduciaAbi` is hand-formatted TypeScript rather than a JSON import, which is
  * the right call for consumers — no `resolveJsonModule`, no bundler that has to
  * understand JSON — but it does mean the literal can rot while the contract
  * moves. This test is the thing that stops that: it diffs the committed literal
@@ -72,12 +72,12 @@ function names(items: readonly AbiItemLike[], type: string): string[] {
 }
 
 const present = existsSync(ARTIFACT);
-const committed: readonly AbiItemLike[] = hold8Abi;
+const committed: readonly AbiItemLike[] = fiduciaAbi;
 const compiled: readonly AbiItemLike[] = present
   ? (JSON.parse(readFileSync(ARTIFACT, "utf8")) as {abi: readonly AbiItemLike[]}).abi
   : [];
 
-describe.skipIf(!present)("hold8Abi matches the compiled PreAuthVault artifact", () => {
+describe.skipIf(!present)("fiduciaAbi matches the compiled PreAuthVault artifact", () => {
   it("has the same error names — the ones humanizeTxError depends on", () => {
     expect(names(committed, "error")).toEqual(names(compiled, "error"));
   });
@@ -103,7 +103,7 @@ describe.skipIf(!present)("hold8Abi matches the compiled PreAuthVault artifact",
   });
 });
 
-describe("hold8Abi shape", () => {
+describe("fiduciaAbi shape", () => {
   it("declares every error, including the inherited OpenZeppelin ones", () => {
     const errors = names(committed, "error");
     expect(errors).toContain("SafeERC20FailedOperation");
@@ -163,13 +163,13 @@ describe("hold8Abi shape", () => {
     // `void` -> HoldVoided, `reclaim` -> HoldReclaimed, captureAndClose's
     // refund -> RemainderReleased. Decode only two and a "returned to payer"
     // total comes out short.
-    for (const event of HOLD8_RELEASE_EVENT_NAMES) {
+    for (const event of FIDUCIA_RELEASE_EVENT_NAMES) {
       expect(names(committed, "event")).toContain(event);
-      expect(HOLD8_EVENT_NAMES).toContain(event);
+      expect(FIDUCIA_EVENT_NAMES).toContain(event);
     }
   });
 
   it("decodes every event the vault can emit", () => {
-    expect([...HOLD8_EVENT_NAMES].sort()).toEqual(names(committed, "event"));
+    expect([...FIDUCIA_EVENT_NAMES].sort()).toEqual(names(committed, "event"));
   });
 });

@@ -1,5 +1,5 @@
 /**
- * Build-time environment contract for the Hold8 frontend.
+ * Build-time environment contract for the Fiducia frontend.
  *
  * WHY THIS EXISTS
  * ---------------
@@ -107,7 +107,7 @@ const RULES: Readonly<Record<VarName, Rule>> = {
   NEXT_PUBLIC_AEVUM_CHAIN_ID: {
     check: (value) => value === EXPECTED_CHAIN_ID,
     expected: `exactly "${EXPECTED_CHAIN_ID}" (Aevum testnet)`,
-    stakes: "any other id makes the app ask wallets to switch to a chain where no Hold8 vault exists",
+    stakes: "any other id makes the app ask wallets to switch to a chain where no Fiducia vault exists",
     optionalOutsideProduction: true,
   },
   NEXT_PUBLIC_AEVUM_RPC_URL: {

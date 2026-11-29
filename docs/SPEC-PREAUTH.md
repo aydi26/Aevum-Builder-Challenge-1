@@ -1,4 +1,4 @@
-# Hold8 — PreAuthVault specification
+# Fiducia — PreAuthVault specification
 
 The design to build against. Review this before any Solidity gets written;
 changing a state machine is cheap here and expensive later.
@@ -20,7 +20,7 @@ buyer's funds while a seller confirms, and an agent can't be given a budget it
 might not fully spend. `approve()` is not a hold: an allowance doesn't stop the
 payer spending the same balance elsewhere a second later.
 
-**Hold8 adds authorize / capture / void to tUSD8.**
+**Fiducia adds authorize / capture / void to tUSD8.**
 
 ## Core decision: escrow, not allowance
 

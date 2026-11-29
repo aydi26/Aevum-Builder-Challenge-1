@@ -3,7 +3,7 @@ import {z} from "zod";
 import type {Address, Hex} from "viem";
 
 /**
- * Input validation for the Hold8 MCP tools.
+ * Input validation for the Fiducia MCP tools.
  *
  * tUSD8 has **6 decimals**, so `1 tUSD8` is `"1000000"`. Every 18-decimal
  * helper (`parseEther`, `1 ether`, `toWei`) overstates a tUSD8 amount by
@@ -41,7 +41,7 @@ const ID_RULE =
 
 const EXPIRY_RULE =
   "Expiry is a unix timestamp in whole seconds (uint64), e.g. 1796382309. " +
-  "It is mandatory — Hold8 has no open-ended hold — and must be in the future and " +
+  "It is mandatory — Fiducia has no open-ended hold — and must be in the future and " +
   "within the vault's 30-day maximum.";
 
 const UINT128_MAX = (1n << 128n) - 1n;
@@ -53,10 +53,10 @@ const UINT64_MAX = (1n << 64n) - 1n;
  * Carries a finished sentence: the tool boundary prints `message` verbatim, so
  * it has to read as plain language with no stack and no hex.
  */
-export class Hold8InputError extends Error {
+export class FiduciaInputError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "Hold8InputError";
+    this.name = "FiduciaInputError";
   }
 }
 
@@ -107,20 +107,20 @@ export const rawTxSchema = z
  */
 export function parseBaseUnits(value: unknown, field = "amount"): bigint {
   if (typeof value === "number") {
-    throw new Hold8InputError(
+    throw new FiduciaInputError(
       `\`${field}\` arrived as the number ${value}, not a string. ${AMOUNT_RULE}`,
     );
   }
   if (typeof value !== "string") {
-    throw new Hold8InputError(`\`${field}\` has to be a string. ${AMOUNT_RULE}`);
+    throw new FiduciaInputError(`\`${field}\` has to be a string. ${AMOUNT_RULE}`);
   }
   const trimmed = value.trim();
   if (!BASE_UNITS_PATTERN.test(trimmed)) {
-    throw new Hold8InputError(`\`${field}\` of "${value}" is not valid. ${AMOUNT_RULE}`);
+    throw new FiduciaInputError(`\`${field}\` of "${value}" is not valid. ${AMOUNT_RULE}`);
   }
   const units = BigInt(trimmed);
   if (units > UINT128_MAX) {
-    throw new Hold8InputError(
+    throw new FiduciaInputError(
       `\`${field}\` of "${trimmed}" does not fit the vault's uint128 — it would revert ` +
         `AmountTooLarge. tUSD8 has ${TUSD8.decimals} decimals, not 18, so this is almost ` +
         `always an 18-decimal value that is 10^12 too big.`,
@@ -133,7 +133,7 @@ export function parseBaseUnits(value: unknown, field = "amount"): bigint {
 export function parsePositiveBaseUnits(value: unknown, field = "amount"): bigint {
   const units = parseBaseUnits(value, field);
   if (units === 0n) {
-    throw new Hold8InputError(
+    throw new FiduciaInputError(
       `\`${field}\` has to be above zero. The vault reverts ZeroAmount rather than emit a ` +
         `meaningless event for a zero-value hold or capture.`,
     );
@@ -144,7 +144,7 @@ export function parsePositiveBaseUnits(value: unknown, field = "amount"): bigint
 export function parseHoldId(value: unknown, field = "id"): bigint {
   const id = parseWholeNumber(value, field, ID_RULE);
   if (id === 0n) {
-    throw new Hold8InputError(`Hold ids start at 1, so \`${field}\` of 0 is never valid.`);
+    throw new FiduciaInputError(`Hold ids start at 1, so \`${field}\` of 0 is never valid.`);
   }
   return id;
 }
@@ -152,7 +152,7 @@ export function parseHoldId(value: unknown, field = "id"): bigint {
 export function parseUnixSeconds(value: unknown, field = "expiry"): bigint {
   const seconds = parseWholeNumber(value, field, EXPIRY_RULE);
   if (seconds > UINT64_MAX) {
-    throw new Hold8InputError(`\`${field}\` does not fit a uint64. ${EXPIRY_RULE}`);
+    throw new FiduciaInputError(`\`${field}\` does not fit a uint64. ${EXPIRY_RULE}`);
   }
   return seconds;
 }
@@ -160,11 +160,11 @@ export function parseUnixSeconds(value: unknown, field = "expiry"): bigint {
 function parseWholeNumber(value: unknown, field: string, rule: string): bigint {
   if (typeof value === "number") {
     if (!Number.isInteger(value)) {
-      throw new Hold8InputError(`\`${field}\` of ${value} is not a whole number. ${rule}`);
+      throw new FiduciaInputError(`\`${field}\` of ${value} is not a whole number. ${rule}`);
     }
-    if (value < 0) throw new Hold8InputError(`\`${field}\` cannot be negative. ${rule}`);
+    if (value < 0) throw new FiduciaInputError(`\`${field}\` cannot be negative. ${rule}`);
     if (!Number.isSafeInteger(value)) {
-      throw new Hold8InputError(
+      throw new FiduciaInputError(
         `\`${field}\` of ${value} is past the largest integer JSON can carry exactly — ` +
           `pass it as a quoted string instead. ${rule}`,
       );
@@ -172,18 +172,18 @@ function parseWholeNumber(value: unknown, field: string, rule: string): bigint {
     return BigInt(value);
   }
   if (typeof value !== "string") {
-    throw new Hold8InputError(`\`${field}\` is missing or the wrong type. ${rule}`);
+    throw new FiduciaInputError(`\`${field}\` is missing or the wrong type. ${rule}`);
   }
   const trimmed = value.trim();
   if (!INTEGER_PATTERN.test(trimmed)) {
-    throw new Hold8InputError(`\`${field}\` of "${value}" is not valid. ${rule}`);
+    throw new FiduciaInputError(`\`${field}\` of "${value}" is not valid. ${rule}`);
   }
   return BigInt(trimmed);
 }
 
 export function parseAddress(value: unknown, field: string): Address {
   if (typeof value !== "string" || !ADDRESS_PATTERN.test(value.trim())) {
-    throw new Hold8InputError(
+    throw new FiduciaInputError(
       `\`${field}\` has to be a 0x-prefixed 40-hex-digit EVM address, e.g. ` +
         `0xd1E3Aa808bEf97d516f35e239f42a3be96648893.`,
     );
@@ -193,7 +193,7 @@ export function parseAddress(value: unknown, field: string): Address {
 
 export function parseRawTransaction(value: unknown, field = "signedRawTx"): Hex {
   if (typeof value !== "string" || !RAW_TX_PATTERN.test(value.trim())) {
-    throw new Hold8InputError(
+    throw new FiduciaInputError(
       `\`${field}\` has to be the 0x-prefixed hex of an already-signed transaction, the ` +
         `same bytes you would pass to eth_sendRawTransaction.`,
     );

@@ -1,4 +1,4 @@
-# Hold8
+# Fiducia
 
 **An escrowed payment hold for tUSD8 on the Aevum testnet: authorize a hold under a mandatory expiry, capture part or all of it, and every un-captured unit returns to the payer on void, close or expiry.**
 
@@ -42,7 +42,7 @@ Coinbase and Base shipped the [**Commerce Payments Protocol**](https://github.co
 Here is what is actually different, each point checkable against the source linked above:
 
 1. **The mandate is a hold-state invariant inside the same contract.** `PreAuthVault` stores a per-merchant, per-agent `Mandate{perCaptureCap, totalCap, spent, expiry, revoked}` and consumes it in the one `_capture` path that moves money. The Commerce Payments Protocol's `PaymentInfo` carries a single per-payment `maxAmount` — there is no cumulative ceiling across payments and no revocable delegate record in the escrow. Elsewhere (ERC-7715, Spend Permissions) the policy lives in a separate contract that a trusted operator composes. Here there is nothing to compose: the cap and the transfer are the same state transition.
-2. **A different authority model.** In `AuthCaptureEscrow`, `authorize`, `capture` and `void` are each `onlySender(paymentInfo.operator)` and `reclaim` is `onlySender(paymentInfo.payer)`. In Hold8 there is no operator role at all: the **merchant** captures and voids, the **payer** opens and tops up, and `reclaim` after expiry is **permissionless** — anyone may trigger it and the funds can only go to the recorded payer. A lost payer key cannot strand a hold, and a keeper can unwind expired holds on everyone's behalf.
+2. **A different authority model.** In `AuthCaptureEscrow`, `authorize`, `capture` and `void` are each `onlySender(paymentInfo.operator)` and `reclaim` is `onlySender(paymentInfo.payer)`. In Fiducia there is no operator role at all: the **merchant** captures and voids, the **payer** opens and tops up, and `reclaim` after expiry is **permissionless** — anyone may trigger it and the funds can only go to the recorded payer. A lost payer key cannot strand a hold, and a keeper can unwind expired holds on everyone's behalf.
 3. **A mandated agent cannot destroy an authorization, only draw on it.** Capture authority and *close* authority are separate: `captureAndClose` is merchant-only and reverts `AgentMayNotClose`. This matters because closing a hold returns the whole un-captured remainder, so an agent permitted to call it could wipe out a large authorization with a trivial capture — no money reaching the agent, but the merchant losing the hold, and the damage scaling with the merchant's open holds instead of with the mandate's cumulative cap. We shipped that bug and the unit suite caught it; the fix is the sharpest form of the least-privilege claim, and it is one a value-conservation invariant cannot see, which is why it has its own test rather than being assumed covered.
 4. **Capture is barred at and after expiry**, so once the deadline passes the only reachable outcome is the money going back. Worth stating because the written spec allowed a capture any time a hold was `Active` and the implementation deliberately tightened it; worth *not* overclaiming because the Commerce Payments Protocol makes the same choice (`AfterAuthorizationExpiry`). Convergence, not novelty.
 5. **A deterministic worker, not a trusted operator.** Captures are driven by a TypeScript worker with no model in the loop and no discretion beyond what the mandate permits — not an operator EOA holding protocol-level authority over the payment's whole lifecycle.
@@ -199,7 +199,7 @@ client gives you working read-only tools against the live vault immediately.
 Twelve of the fourteen tools are read-only; the write path returns **unsigned**
 transactions for your own wallet to sign.
 
-The tool worth trying is `hold8_quote_capture`: it simulates a capture over
+The tool worth trying is `fiducia_quote_capture`: it simulates a capture over
 `eth_call` and returns the decoded custom error as a sentence, so an agent
 learns *why* an action would be refused **before spending gas** — the same
 guarantee the UI gives a human.
@@ -359,7 +359,7 @@ Deployment history and the working verification command live in [`docs/DEPLOYMEN
 
 ## Aevum features used
 
-| Aevum / QDay feature | How Hold8 uses it |
+| Aevum / QDay feature | How Fiducia uses it |
 |---|---|
 | **tUSD8** (`0x4565…3483`, ERC-20, 6 decimals) | The escrowed asset. Decimals are read live by `pnpm check:network` and pinned in `AevumConstants.sol`, `packages/aevum-sdk/src/tokens.ts` and the test mock, so the 10^12 class of bug has one source of truth. |
 | **tQDAY** (native, 18 decimals) | Gas. Treated as a balance separate from the money throughout — `humanizeTxError` has a dedicated branch that tells a user "not enough tQDAY to cover network fees" and points at the faucet. |

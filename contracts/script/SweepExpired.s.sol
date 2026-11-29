@@ -83,7 +83,7 @@ contract SweepExpiredScript is Script {
         uint256 first = last > maxScan ? last - maxScan + 1 : 1;
 
         console2.log("");
-        console2.log("=== Hold8 expired-hold sweep ===");
+        console2.log("=== Fiducia expired-hold sweep ===");
         console2.log("  vault  ", address(vault));
         console2.log("  sweeper", sweeper);
         console2.log("  scanning ids", first, "..", last);

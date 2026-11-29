@@ -9,15 +9,15 @@ import {
   encodeReclaim,
   encodeRevokeMandate,
   encodeVoid,
-  hold8Abi,
-  type Hold8Call,
-} from "../src/hold8.js";
+  fiduciaAbi,
+  type FiduciaCall,
+} from "../src/fiducia.js";
 import {tusd8} from "../src/tokens.js";
 import {AGENT, EXPIRY, MERCHANT, VAULT} from "./fixtures.js";
 
 /** Round-trip a built call back through the ABI. */
-function decode(call: Hold8Call): {functionName: string; args: readonly unknown[]} {
-  const {functionName, args} = decodeFunctionData({abi: hold8Abi, data: call.data});
+function decode(call: FiduciaCall): {functionName: string; args: readonly unknown[]} {
+  const {functionName, args} = decodeFunctionData({abi: fiduciaAbi, data: call.data});
   return {functionName, args: args ?? []};
 }
 

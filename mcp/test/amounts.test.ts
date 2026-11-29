@@ -2,7 +2,7 @@ import {describe, expect, it} from "vitest";
 import {
   AMOUNT_RULE,
   BASE_UNITS_PATTERN,
-  Hold8InputError,
+  FiduciaInputError,
   amountSchema,
   parseAddress,
   parseBaseUnits,
@@ -61,7 +61,7 @@ describe("the amount validator rejects everything else", () => {
 
   it.each(bad)("rejects %s", (_label, value) => {
     expect(amountSchema.safeParse(value).success).toBe(false);
-    expect(() => parseBaseUnits(value)).toThrow(Hold8InputError);
+    expect(() => parseBaseUnits(value)).toThrow(FiduciaInputError);
   });
 
   it("states the rule and gives an example when a float is passed", () => {

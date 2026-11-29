@@ -1,4 +1,4 @@
-Hold8 — agent mandate guardrails
+Fiducia — agent mandate guardrails
 ────────────────────────────────
 
 chain            44005 (Aevum testnet) · head block 4272203 · chain time 1795795952

@@ -1,21 +1,21 @@
 "use client";
 
 import {
-  hold8EventsFromReceipt,
+  fiduciaEventsFromReceipt,
   humanizeTxError,
   ReceiptTimeoutError,
   waitForReceiptResilient,
   type FriendlyError,
-  type Hold8Event,
+  type FiduciaEvent,
 } from "@aevum/sdk";
 import {useQueryClient} from "@tanstack/react-query";
 import {useCallback, useRef, useState} from "react";
 import type {Hash, TransactionReceipt} from "viem";
 import {useAccount, useWalletClient} from "wagmi";
 
-import {actionTitle, runHold8Action, type Hold8Action} from "./actions";
+import {actionTitle, runFiduciaAction, type FiduciaAction} from "./actions";
 import {publicClient} from "./contracts";
-import {HOLD8_QUERY_ROOT} from "./queries";
+import {FIDUCIA_QUERY_ROOT} from "./queries";
 
 /**
  * The transaction state machine, with a label for every state.
@@ -52,7 +52,7 @@ export type TxState = {
   hash?: Hash;
   receipt?: TransactionReceipt;
   /** Vault events decoded out of our own receipt — no extra RPC call. */
-  events?: Hold8Event[];
+  events?: FiduciaEvent[];
   /** Always a `humanizeTxError` result. `raw` is for the details disclosure. */
   error?: FriendlyError;
   /** Seconds spent waiting for the receipt, so `pending` can count up. */
@@ -62,7 +62,7 @@ export type TxState = {
 export type TxFlow = TxState & {
   /** True while the flow owns the user's attention. Disable the form. */
   busy: boolean;
-  run: (action: Hold8Action) => Promise<void>;
+  run: (action: FiduciaAction) => Promise<void>;
   reset: () => void;
 };
 
@@ -82,7 +82,7 @@ export function useTxFlow(): TxFlow {
   }, []);
 
   const run = useCallback(
-    async (action: Hold8Action): Promise<void> => {
+    async (action: FiduciaAction): Promise<void> => {
       if (running.current) return;
       const title = actionTitle(action);
 
@@ -106,7 +106,7 @@ export function useTxFlow(): TxFlow {
 
       let hash: Hash;
       try {
-        hash = await runHold8Action({
+        hash = await runFiduciaAction({
           client,
           wallet,
           account: address,
@@ -160,7 +160,7 @@ export function useTxFlow(): TxFlow {
             title,
             hash,
             receipt,
-            events: hold8EventsFromReceipt(receipt),
+            events: fiduciaEventsFromReceipt(receipt),
           });
         }
       } catch (err) {
@@ -175,7 +175,7 @@ export function useTxFlow(): TxFlow {
         running.current = false;
         // Refresh regardless of the outcome: a timeout usually means the
         // transaction landed, and the reads are the way to find out.
-        void queryClient.invalidateQueries({queryKey: HOLD8_QUERY_ROOT});
+        void queryClient.invalidateQueries({queryKey: FIDUCIA_QUERY_ROOT});
       }
     },
     [address, wallet, queryClient],

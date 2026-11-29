@@ -12,11 +12,11 @@ import {createScrubber, noopScrubber, type Scrubber} from "./scrub.js";
  * money stays with whoever holds the key, and the agent only ever gets
  * calldata.
  *
- * Setting `HOLD8_PRIVATE_KEY` turns on autonomous signing, under four
+ * Setting `FIDUCIA_PRIVATE_KEY` turns on autonomous signing, under four
  * controls that are the point of this module:
  *
  *  1. **The key leaves the environment.** It is read once and
- *     `delete process.env.HOLD8_PRIVATE_KEY` runs immediately, so nothing
+ *     `delete process.env.FIDUCIA_PRIVATE_KEY` runs immediately, so nothing
  *     this process spawns inherits it.
  *  2. **It lives in a closure.** No object a tool handler can reach holds it,
  *     so no tool response can serialise it even by accident.
@@ -27,12 +27,12 @@ import {createScrubber, noopScrubber, type Scrubber} from "./scrub.js";
  *     process. A signer that silently works against the wrong chain is the
  *     exact failure this guard exists for.
  *
- * The status is echoed in `hold8_health` and `hold8_stats` so a calling agent
+ * The status is echoed in `fiducia_health` and `fiducia_stats` so a calling agent
  * can read its own authority instead of guessing at it.
  */
 
 /** Env var that opts a process in to autonomous signing. Testnet keys only. */
-export const PRIVATE_KEY_ENV = "HOLD8_PRIVATE_KEY";
+export const PRIVATE_KEY_ENV = "FIDUCIA_PRIVATE_KEY";
 
 /** The exact line echoed when no key was supplied. */
 export const SIGNING_OFF_DETAIL = "off (default): build tools return unsigned transactions";
@@ -64,10 +64,10 @@ export type SignerWallet = {
 export type WalletFactory = (privateKey: Hex, rpcUrl: string) => SignerWallet;
 
 /** Raised when a signing request is refused. The message is user-facing. */
-export class Hold8SigningError extends Error {
+export class FiduciaSigningError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "Hold8SigningError";
+    this.name = "FiduciaSigningError";
   }
 }
 
@@ -86,7 +86,7 @@ export type SigningGate = {
   /** Sign and broadcast. Asserts the chain id first. Throws if signing is off. */
   send(call: SignableCall): Promise<Hash>;
   /**
-   * Feed in a chain id already read from the node, so `hold8_health` applies
+   * Feed in a chain id already read from the node, so `fiducia_health` applies
    * the guard before any signature is ever attempted.
    */
   observeChainId(chainId: number): void;
@@ -160,13 +160,13 @@ export function createSigning(options: CreateSigningOptions): SigningGate {
       disabledDetail =
         `off (hard-disabled): ${PRIVATE_KEY_ENV} is not a 32-byte hex private key, so ` +
         `autonomous signing stayed off. Build tools still return unsigned transactions.`;
-      log(`[hold8-mcp] ${disabledDetail}`);
+      log(`[fiducia-mcp] ${disabledDetail}`);
     } else {
       try {
         secret = normalised;
         address = privateKeyToAccount(normalised).address;
         wallet = walletFactory(normalised, rpcUrl);
-        log(`[hold8-mcp] autonomous signing enabled for ${address} (chain check pending)`);
+        log(`[fiducia-mcp] autonomous signing enabled for ${address} (chain check pending)`);
       } catch {
         secret = undefined;
         wallet = undefined;
@@ -174,7 +174,7 @@ export function createSigning(options: CreateSigningOptions): SigningGate {
         disabledDetail =
           `off (hard-disabled): ${PRIVATE_KEY_ENV} could not be loaded as a signing key, so ` +
           `autonomous signing stayed off. Build tools still return unsigned transactions.`;
-        log(`[hold8-mcp] ${disabledDetail}`);
+        log(`[fiducia-mcp] ${disabledDetail}`);
       }
     }
   }
@@ -184,7 +184,7 @@ export function createSigning(options: CreateSigningOptions): SigningGate {
     wallet = undefined;
     address = undefined;
     disabledDetail = detail;
-    log(`[hold8-mcp] ${detail}`);
+    log(`[fiducia-mcp] ${detail}`);
   }
 
   function wrongChainDetail(chainId: number): string {
@@ -211,15 +211,15 @@ export function createSigning(options: CreateSigningOptions): SigningGate {
     const chainId = await options.getChainId();
     if (chainId !== AEVUM_CHAIN_ID) {
       hardDisable(wrongChainDetail(chainId));
-      throw new Hold8SigningError(
+      throw new FiduciaSigningError(
         `Refusing to sign: ${rpcUrl} reports chain ${chainId}, not Aevum testnet ` +
           `${AEVUM_CHAIN_ID}. Autonomous signing is now disabled for this process. The ` +
-          `unsigned transaction from the matching hold8_build_* tool is still valid for ` +
+          `unsigned transaction from the matching fiducia_build_* tool is still valid for ` +
           `chain ${AEVUM_CHAIN_ID}.`,
       );
     }
     chainVerified = true;
-    log(`[hold8-mcp] chain-id guard passed: ${AEVUM_CHAIN_ID}`);
+    log(`[fiducia-mcp] chain-id guard passed: ${AEVUM_CHAIN_ID}`);
   }
 
   return {
@@ -241,24 +241,24 @@ export function createSigning(options: CreateSigningOptions): SigningGate {
     async send(call: SignableCall): Promise<Hash> {
       const current = wallet;
       if (current === undefined || secret === undefined) {
-        throw new Hold8SigningError(
+        throw new FiduciaSigningError(
           `Autonomous signing is ${disabledDetail ?? SIGNING_OFF_DETAIL}. Nothing was sent. ` +
-            `Use the matching hold8_build_* tool, sign the transaction it returns with your ` +
-            `own wallet, then broadcast it with hold8_submit. To let this server sign, set ` +
+            `Use the matching fiducia_build_* tool, sign the transaction it returns with your ` +
+            `own wallet, then broadcast it with fiducia_submit. To let this server sign, set ` +
             `${PRIVATE_KEY_ENV} to a funded Aevum **testnet** key and restart it.`,
         );
       }
       if (options.allowedTo !== undefined && call.to.toLowerCase() !== options.allowedTo.toLowerCase()) {
-        throw new Hold8SigningError(
-          `Refusing to sign: this server only signs transactions addressed to the Hold8 vault ` +
+        throw new FiduciaSigningError(
+          `Refusing to sign: this server only signs transactions addressed to the Fiducia vault ` +
             `at ${options.allowedTo}, and that one is addressed to ${call.to}. That bound is ` +
             `what keeps the signing key's blast radius equal to the vault's own rules.`,
         );
       }
       if (call.value !== undefined && call.value !== 0n) {
-        throw new Hold8SigningError(
+        throw new FiduciaSigningError(
           `Refusing to sign: the vault is not payable, so a transaction carrying ${call.value} ` +
-            `wei of tQDAY would revert. Hold8 moves tUSD8 with transferFrom, never native value.`,
+            `wei of tQDAY would revert. Fiducia moves tUSD8 with transferFrom, never native value.`,
         );
       }
       await assertChain();

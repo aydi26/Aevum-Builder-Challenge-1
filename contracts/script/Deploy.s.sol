@@ -129,7 +129,7 @@ contract DeployScript is Script {
         address deployer = vm.addr(deployerKey);
 
         console2.log("");
-        console2.log("=== Hold8 / PreAuthVault deploy ===");
+        console2.log("=== Fiducia / PreAuthVault deploy ===");
         console2.log("  token    ", token);
         console2.log("  deployer ", deployer);
         console2.log("");

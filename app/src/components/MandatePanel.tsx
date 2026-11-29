@@ -4,7 +4,7 @@ import {
   AEVUM_CHAIN_ID,
   formatExpiry,
   labelTusd8,
-  type Hold8Check,
+  type FiduciaCheck,
   type Mandate,
 } from "@aevum/sdk";
 import {useMemo, useState} from "react";
@@ -13,7 +13,7 @@ import {useAccount, useChainId} from "wagmi";
 
 import {holdDurationCeiling, useMandateView, useVaultOverview} from "@/lib/queries";
 import {formatRelative, isoFromUnix, useNowSeconds} from "@/lib/time";
-import {useHold8Activity} from "@/lib/useHold8Activity";
+import {useFiduciaActivity} from "@/lib/useFiduciaActivity";
 import {useTxFlow} from "@/lib/useTxFlow";
 
 import {ActionButton, allow, deny, firstProblem} from "./ActionButton";
@@ -82,7 +82,7 @@ export function MandatePanel() {
  * one thing a merchant reviewing an incident does not.
  */
 function KnownAgents({merchant}: {merchant: Address | undefined}) {
-  const {events, loading} = useHold8Activity(100);
+  const {events, loading} = useFiduciaActivity(100);
 
   const agents = useMemo(() => {
     if (!merchant) return [];
@@ -179,7 +179,7 @@ export function MandateRow({merchant, agent}: {merchant: Address; agent: Address
 
   const isMerchant = Boolean(address) && address!.toLowerCase() === merchant.toLowerCase();
 
-  const revokeCheck: Hold8Check = !address
+  const revokeCheck: FiduciaCheck = !address
     ? deny("Connect the merchant's wallet to revoke.")
     : chainId !== AEVUM_CHAIN_ID
       ? deny(`Switch your wallet to Aevum Testnet (chain ${AEVUM_CHAIN_ID}) first.`)
@@ -302,7 +302,7 @@ function GrantMandateForm({
   const perCapture = parseAmount(perCaptureText);
   const total = parseAmount(totalText);
 
-  const wallet: Hold8Check = !connected
+  const wallet: FiduciaCheck = !connected
     ? deny("Connect the merchant's wallet to grant a mandate.")
     : !onChain
       ? deny(`Switch your wallet to Aevum Testnet (chain ${AEVUM_CHAIN_ID}) first.`)
@@ -310,7 +310,7 @@ function GrantMandateForm({
 
   // Mirrors PreAuthVault.grantMandate's own order: address, self-grant, caps,
   // then expiry.
-  const agentCheck: Hold8Check =
+  const agentCheck: FiduciaCheck =
     agentText.trim() === ""
       ? deny("Enter the agent's address.")
       : agent === undefined
@@ -322,7 +322,7 @@ function GrantMandateForm({
             )
           : allow;
 
-  const capsCheck: Hold8Check =
+  const capsCheck: FiduciaCheck =
     perCaptureText.trim() === "" || totalText.trim() === ""
       ? deny("Set both caps. A mandate with no ceiling is not a safety control.")
       : perCapture.error !== undefined
@@ -338,7 +338,7 @@ function GrantMandateForm({
               )
             : allow;
 
-  const expiryCheck: Hold8Check =
+  const expiryCheck: FiduciaCheck =
     expiryError !== undefined
       ? deny(expiryError)
       : expiry === undefined

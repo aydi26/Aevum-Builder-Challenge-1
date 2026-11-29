@@ -1,20 +1,20 @@
 "use client";
 
 import {
-  fetchHold8Logs,
+  fetchFiduciaLogs,
   humanizeReadError,
   MAX_LOG_BLOCK_SPAN,
-  watchHold8Events,
+  watchFiduciaEvents,
   type FriendlyError,
-  type Hold8Event,
-  type Hold8Subscription,
-  type Hold8Transport,
+  type FiduciaEvent,
+  type FiduciaSubscription,
+  type FiduciaTransport,
 } from "@aevum/sdk";
 import {useQueryClient} from "@tanstack/react-query";
 import {useEffect, useRef, useState} from "react";
 
 import {publicClient, VAULT_ADDRESS, VAULT_DEPLOY_BLOCK} from "./contracts";
-import {HOLD8_QUERY_ROOT} from "./queries";
+import {FIDUCIA_QUERY_ROOT} from "./queries";
 
 /**
  * The vault's event log, read the only way this chain allows.
@@ -23,7 +23,7 @@ import {HOLD8_QUERY_ROOT} from "./queries";
  *
  * Aevum publishes no WS endpoint — `eth_subscribe` answers "notifications not
  * supported" and the upgrade returns HTTP 200 instead of 101 — so nothing here
- * can push. The SDK's `watchHold8Events` polls, using a server-side
+ * can push. The SDK's `watchFiduciaEvents` polls, using a server-side
  * `eth_newFilter` for the live tail and falling back to chunked `eth_getLogs`
  * when Erigon drops the filter id (which it will: filters are per-node and
  * expire when idle). This hook does not reimplement any of that.
@@ -46,11 +46,11 @@ import {HOLD8_QUERY_ROOT} from "./queries";
  * authoritative state of every hold comes from `getHold`, never from these
  * logs, so a gap in the middle costs nothing but a missing row in a feed.
  */
-export type Hold8Activity = {
+export type FiduciaActivity = {
   /** Newest first, deduplicated by transaction hash and log index. */
-  events: Hold8Event[];
+  events: FiduciaEvent[];
   /** Which transport the live tail settled on, and why. */
-  transport?: {name: Hold8Transport; reason: string};
+  transport?: {name: FiduciaTransport; reason: string};
   /** The last polling failure, humanized. The loop keeps running. */
   error?: FriendlyError;
   loading: boolean;
@@ -65,9 +65,9 @@ export type Hold8Activity = {
   scanned: boolean;
 };
 
-export function useHold8Activity(limit = 25): Hold8Activity {
-  const [events, setEvents] = useState<Hold8Event[]>([]);
-  const [transport, setTransport] = useState<Hold8Activity["transport"]>(undefined);
+export function useFiduciaActivity(limit = 25): FiduciaActivity {
+  const [events, setEvents] = useState<FiduciaEvent[]>([]);
+  const [transport, setTransport] = useState<FiduciaActivity["transport"]>(undefined);
   const [error, setError] = useState<FriendlyError | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [scanned, setScanned] = useState(false);
@@ -87,15 +87,15 @@ export function useHold8Activity(limit = 25): Hold8Activity {
 
     const client = publicClient();
     let cancelled = false;
-    let subscription: Hold8Subscription | undefined;
+    let subscription: FiduciaSubscription | undefined;
 
-    const merge = (batch: readonly Hold8Event[], live: boolean): void => {
+    const merge = (batch: readonly FiduciaEvent[], live: boolean): void => {
       if (cancelled || batch.length === 0) return;
       setEvents((previous) => dedupe([...previous, ...batch]).slice(0, limitRef.current));
       // A live event means the chain moved, so every read on the page is stale.
       // This is what makes the hold table update the moment a capture lands,
       // without shortening the polling interval for everyone.
-      if (live) void queryClient.invalidateQueries({queryKey: HOLD8_QUERY_ROOT});
+      if (live) void queryClient.invalidateQueries({queryKey: FIDUCIA_QUERY_ROOT});
     };
 
     const start = async (): Promise<void> => {
@@ -103,7 +103,7 @@ export function useHold8Activity(limit = 25): Hold8Activity {
         const head = await client.getBlockNumber();
 
         // Window 1 — the vault's opening blocks. One request.
-        const history = await fetchHold8Logs(client, {
+        const history = await fetchFiduciaLogs(client, {
           address: vault,
           fromBlock: VAULT_DEPLOY_BLOCK,
           toBlock: min(VAULT_DEPLOY_BLOCK + MAX_LOG_BLOCK_SPAN, head),
@@ -116,11 +116,11 @@ export function useHold8Activity(limit = 25): Hold8Activity {
         // vault rather than a fact about our connection to it.
         setScanned(true);
 
-        // Window 2 — the live tail. `watchHold8Events` backfills this span with
+        // Window 2 — the live tail. `watchFiduciaEvents` backfills this span with
         // one `eth_getLogs`, then installs a filter and polls it.
         const tailFrom =
           head > MAX_LOG_BLOCK_SPAN ? head - MAX_LOG_BLOCK_SPAN : VAULT_DEPLOY_BLOCK;
-        subscription = watchHold8Events(client, {
+        subscription = watchFiduciaEvents(client, {
           address: vault,
           fromBlock: max(tailFrom, history.lastScannedBlock + 1n),
           pollIntervalMs: 4_000,
@@ -151,8 +151,8 @@ export function useHold8Activity(limit = 25): Hold8Activity {
 }
 
 /** Newest first. `txHash:logIndex` is unique per log, which is the dedupe key. */
-function dedupe(all: readonly Hold8Event[]): Hold8Event[] {
-  const seen = new Map<string, Hold8Event>();
+function dedupe(all: readonly FiduciaEvent[]): FiduciaEvent[] {
+  const seen = new Map<string, FiduciaEvent>();
   for (const event of all) {
     seen.set(`${event.transactionHash}:${event.logIndex}`, event);
   }

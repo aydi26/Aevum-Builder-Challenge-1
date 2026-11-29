@@ -6,7 +6,7 @@ import {
 } from "viem";
 import {AEVUM_FAUCET_URL} from "./chain.js";
 import {ReceiptTimeoutError} from "./client.js";
-import {explainHoldNotActive, formatExpiry} from "./hold8.js";
+import {explainHoldNotActive, formatExpiry} from "./fiducia.js";
 import {labelTusd8} from "./tokens.js";
 import {shortenHex} from "./explorer.js";
 
@@ -26,7 +26,7 @@ export type FriendlyError = {
     | "pending_unknown"
     | "network"
     | "unknown"
-    // Hold8 vault reverts. One bucket per rule that can stop an action, so a
+    // Fiducia vault reverts. One bucket per rule that can stop an action, so a
     // dashboard can tell "merchants keep over-capturing" from "agents keep
     // hitting their cap" — two very different product problems.
     | "invalid_amount"
@@ -117,7 +117,7 @@ export function humanizeTxError(err: unknown): FriendlyError {
 
   const detail = extractRevertDetail(err);
   if (detail) {
-    const described = describeHold8Revert(detail.name, detail.args);
+    const described = describeFiduciaRevert(detail.name, detail.args);
     if (described) return {...described, raw};
   }
 
@@ -281,7 +281,7 @@ export function extractRevert(err: unknown): string | undefined {
  * hold expired on 3 December 2026 at 14:02 UTC", so they are worth carrying.
  * They are only present when the failing call was made with an ABI that
  * declares the error — which is why every `error` entry has to stay in
- * `hold8Abi`.
+ * `fiduciaAbi`.
  */
 export function extractRevertDetail(
   err: unknown,
@@ -302,7 +302,7 @@ export function extractRevertDetail(
  * Returns `undefined` for an error this does not know about, so the caller can
  * fall back to a generic message rather than show nothing.
  */
-export function describeHold8Revert(
+export function describeFiduciaRevert(
   name: string,
   args: readonly unknown[] = [],
 ): FriendlyRevert | undefined {

@@ -90,8 +90,8 @@ async function build(name: string, args: Record<string, unknown>): Promise<Built
 }
 
 describe("build tools encode what the SDK's encoders encode", () => {
-  it("hold8_build_authorize matches encodeAuthorize", async () => {
-    const built = await build("hold8_build_authorize", {
+  it("fiducia_build_authorize matches encodeAuthorize", async () => {
+    const built = await build("fiducia_build_authorize", {
       merchant: MERCHANT,
       amount: "200000000",
       expiry: EXPIRY.toString(),
@@ -106,8 +106,8 @@ describe("build tools encode what the SDK's encoders encode", () => {
     expect(built.transaction.data).toBe(expected.data);
   });
 
-  it("hold8_build_capture matches encodeCapture", async () => {
-    const built = await build("hold8_build_capture", {
+  it("fiducia_build_capture matches encodeCapture", async () => {
+    const built = await build("fiducia_build_capture", {
       id: 2,
       amount: "550000",
       from: MERCHANT,
@@ -117,15 +117,15 @@ describe("build tools encode what the SDK's encoders encode", () => {
     expect(built.transaction.data).toBe(expected.data);
   });
 
-  it("hold8_build_void matches encodeVoid", async () => {
-    const built = await build("hold8_build_void", {id: 7, from: MERCHANT});
+  it("fiducia_build_void matches encodeVoid", async () => {
+    const built = await build("fiducia_build_void", {id: 7, from: MERCHANT});
     const expected = encodeVoid(VAULT, {id: 7n});
     expect(built.transaction.to).toBe(expected.to);
     expect(built.transaction.data).toBe(expected.data);
   });
 
-  it("hold8_build_grant_mandate matches encodeGrantMandate", async () => {
-    const built = await build("hold8_build_grant_mandate", {
+  it("fiducia_build_grant_mandate matches encodeGrantMandate", async () => {
+    const built = await build("fiducia_build_grant_mandate", {
       agent: AGENT,
       perCaptureCap: "250000",
       totalCap: "500000",
@@ -142,8 +142,8 @@ describe("build tools encode what the SDK's encoders encode", () => {
     expect(built.transaction.data).toBe(expected.data);
   });
 
-  it("hold8_build_revoke_mandate matches encodeRevokeMandate", async () => {
-    const built = await build("hold8_build_revoke_mandate", {agent: AGENT, from: MERCHANT});
+  it("fiducia_build_revoke_mandate matches encodeRevokeMandate", async () => {
+    const built = await build("fiducia_build_revoke_mandate", {agent: AGENT, from: MERCHANT});
     const expected = encodeRevokeMandate(VAULT, {agent: AGENT});
     expect(built.transaction.to).toBe(expected.to);
     expect(built.transaction.data).toBe(expected.data);
@@ -151,7 +151,7 @@ describe("build tools encode what the SDK's encoders encode", () => {
 
   it("encodes a 6-decimal amount as base units, not as 18-decimal wei", async () => {
     // "1000000" is one tUSD8. The calldata word must be 0xf4240, not 1e18.
-    const built = await build("hold8_build_capture", {id: 1, amount: "1000000", from: MERCHANT});
+    const built = await build("fiducia_build_capture", {id: 1, amount: "1000000", from: MERCHANT});
     const amountWord = `0x${built.transaction.data.slice(10 + 64)}`;
     expect(hexToBigInt(amountWord as `0x${string}`)).toBe(1_000_000n);
   });
@@ -159,7 +159,7 @@ describe("build tools encode what the SDK's encoders encode", () => {
 
 describe("the unsigned transaction object", () => {
   it("has exactly the five documented fields, on chain 44005, carrying no value", async () => {
-    const built = await build("hold8_build_capture", {id: 1, amount: "100000", from: MERCHANT});
+    const built = await build("fiducia_build_capture", {id: 1, amount: "100000", from: MERCHANT});
     expect(Object.keys(built.transaction).sort()).toEqual([
       "chainId",
       "data",
@@ -173,13 +173,13 @@ describe("the unsigned transaction object", () => {
   });
 
   it("says plainly that nothing was signed, and who has to sign it", async () => {
-    const built = await build("hold8_build_void", {id: 1, from: MERCHANT});
+    const built = await build("fiducia_build_void", {id: 1, from: MERCHANT});
     expect(built.signed).toBe(false);
     expect(built.from).toBe(MERCHANT);
   });
 
   it("buffers the node's gas estimate by 20%", async () => {
-    const built = await build("hold8_build_void", {id: 1, from: MERCHANT});
+    const built = await build("fiducia_build_void", {id: 1, from: MERCHANT});
     expect(built.gasEstimate.units).toBe(((ESTIMATED_GAS * 120n) / 100n).toString());
     expect(hexToBigInt(built.transaction.gas as `0x${string}`)).toBe(
       (ESTIMATED_GAS * 120n) / 100n,
@@ -188,7 +188,7 @@ describe("the unsigned transaction object", () => {
   });
 
   it("uses a caller-supplied gas limit verbatim, without estimating", async () => {
-    const built = await build("hold8_build_void", {id: 1, from: MERCHANT, gas: 123456});
+    const built = await build("fiducia_build_void", {id: 1, from: MERCHANT, gas: 123456});
     expect(built.gasEstimate.units).toBe("123456");
     expect(built.gasEstimate.source).toMatch(/supplied by the caller/);
     expect(hexToBigInt(built.transaction.gas as `0x${string}`)).toBe(123_456n);

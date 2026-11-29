@@ -7,7 +7,7 @@ import {
   capturableAmount,
   labelTusd8,
   shortenHex,
-  type Hold8Check,
+  type FiduciaCheck,
 } from "@aevum/sdk";
 import {useState} from "react";
 import {useAccount, useChainId} from "wagmi";
@@ -43,7 +43,7 @@ export function PayerHoldActions({hold, now}: {hold: IdentifiedHold; now: bigint
   const extra = parsed.units;
   const isPayer = Boolean(address) && address!.toLowerCase() === hold.payer.toLowerCase();
 
-  const wallet: Hold8Check = !isConnected
+  const wallet: FiduciaCheck = !isConnected
     ? deny("Connect a wallet to sign this.")
     : chainId !== AEVUM_CHAIN_ID
       ? deny(`Switch your wallet to Aevum Testnet (chain ${AEVUM_CHAIN_ID}) first.`)
@@ -51,11 +51,11 @@ export function PayerHoldActions({hold, now}: {hold: IdentifiedHold; now: bigint
 
   /* ── top-up ─────────────────────────────────────────────────────────────── */
 
-  const increaseRule: Hold8Check = address
+  const increaseRule: FiduciaCheck = address
     ? canIncreaseAuthorization(hold, address, now, extra)
     : deny("Connect the payer's wallet to add to this hold.");
 
-  const fundsCheck: Hold8Check =
+  const fundsCheck: FiduciaCheck =
     extra === undefined
       ? allow
       : funds === undefined
@@ -75,7 +75,7 @@ export function PayerHoldActions({hold, now}: {hold: IdentifiedHold; now: bigint
               )
             : allow;
 
-  const amountCheck: Hold8Check =
+  const amountCheck: FiduciaCheck =
     extraText.trim() === ""
       ? deny("Enter how much to add.")
       : parsed.error !== undefined

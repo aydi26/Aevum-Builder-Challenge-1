@@ -96,6 +96,12 @@ contract SeedDemoScript is Script {
     /// @dev Label the deterministic revoked-agent burner is derived from.
     ///      Fixed so re-seeding reuses the same address and the explorer shows
     ///      one coherent history rather than a new stranger each run.
+    ///
+    ///      It keeps the project's former name on purpose. The address is
+    ///      `vm.addr(keccak256(label))`, so editing this string silently moves
+    ///      the burner — every mandate already granted to it on chain would be
+    ///      orphaned and the seeded history would split across two agents. A
+    ///      stale word in a constant is a far smaller cost than that.
     string internal constant REVOKED_AGENT_LABEL = "hold8.seed.revoked-agent.v1";
 
     uint64 internal constant DEFAULT_HOLD_DURATION = 7 days;
@@ -160,7 +166,7 @@ contract SeedDemoScript is Script {
             + uint64(vm.envOr("SEED_RECLAIM_DELAY_SECS", uint256(DEFAULT_RECLAIM_DELAY)));
 
         console2.log("");
-        console2.log("=== Hold8 demo seed ===");
+        console2.log("=== Fiducia demo seed ===");
         console2.log("  vault   ", address(vault));
         console2.log("  profile ", p.label);
         console2.log("  payer   ", a.payer);

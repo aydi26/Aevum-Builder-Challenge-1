@@ -6,7 +6,7 @@ import {
 } from "viem";
 import {describe, expect, it} from "vitest";
 import {
-  hold8Abi,
+  fiduciaAbi,
   humanizeReadError,
   humanizeTxError,
   ReceiptTimeoutError,
@@ -96,12 +96,12 @@ describe("humanizeReadError", () => {
     // the unknown branch — which is exactly how the first version of this test
     // managed to assert the wrong thing.
     const data = encodeErrorResult({
-      abi: hold8Abi as unknown as Abi,
+      abi: fiduciaAbi as unknown as Abi,
       errorName: "HoldExpired",
       args: [1n, 1796382309n],
     });
     const err = new ContractFunctionRevertedError({
-      abi: hold8Abi as unknown as Abi,
+      abi: fiduciaAbi as unknown as Abi,
       data,
       functionName: "capture",
     });
@@ -132,12 +132,12 @@ describe("humanizeReadError", () => {
     // ReentrancyGuardReentrantCall's hint ends "Nothing was charged." A read
     // charges nothing by definition, so saying so implies something might have.
     const data = encodeErrorResult({
-      abi: hold8Abi as unknown as Abi,
+      abi: fiduciaAbi as unknown as Abi,
       errorName: "ReentrancyGuardReentrantCall",
       args: [],
     });
     const err = new ContractFunctionRevertedError({
-      abi: hold8Abi as unknown as Abi,
+      abi: fiduciaAbi as unknown as Abi,
       data,
       functionName: "capture",
     });
@@ -152,7 +152,7 @@ describe("humanizeReadError", () => {
   it("no revert in the ABI produces a read hint that mentions a charge", () => {
     // The property, asserted across every error the contract can raise, so a
     // hint added later cannot quietly reintroduce send framing.
-    const errors = hold8Abi.filter((item) => item.type === "error");
+    const errors = fiduciaAbi.filter((item) => item.type === "error");
     expect(errors.length).toBeGreaterThan(20);
 
     for (const item of errors) {
@@ -165,12 +165,12 @@ describe("humanizeReadError", () => {
           : 1n,
       );
       const data = encodeErrorResult({
-        abi: hold8Abi as unknown as Abi,
+        abi: fiduciaAbi as unknown as Abi,
         errorName: item.name,
         args,
       });
       const err = new ContractFunctionRevertedError({
-        abi: hold8Abi as unknown as Abi,
+        abi: fiduciaAbi as unknown as Abi,
         data,
         functionName: "capture",
       });

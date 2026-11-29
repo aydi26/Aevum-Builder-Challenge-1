@@ -12,8 +12,8 @@ import {
   type Mandate,
 } from "@aevum/sdk";
 import type {Address} from "viem";
-import {Hold8InputError} from "./amounts.js";
-import {Hold8SigningError} from "./signing.js";
+import {FiduciaInputError} from "./amounts.js";
+import {FiduciaSigningError} from "./signing.js";
 
 /**
  * Response shaping.
@@ -33,10 +33,10 @@ import {Hold8SigningError} from "./signing.js";
  * `humanizeTxError`, which would flatten a carefully worded explanation into
  * the generic "Something went wrong with that transaction."
  */
-export class Hold8PlainError extends Error {
+export class FiduciaPlainError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "Hold8PlainError";
+    this.name = "FiduciaPlainError";
   }
 }
 
@@ -252,13 +252,13 @@ export function jsonText(value: unknown): string {
  */
 export function toPlainMessage(err: unknown): string {
   if (
-    err instanceof Hold8InputError ||
-    err instanceof Hold8SigningError ||
-    err instanceof Hold8PlainError
+    err instanceof FiduciaInputError ||
+    err instanceof FiduciaSigningError ||
+    err instanceof FiduciaPlainError
   ) {
     return err.message;
   }
-  if (err instanceof Error && err.name === "Hold8ExpiryError") return err.message;
+  if (err instanceof Error && err.name === "FiduciaExpiryError") return err.message;
   const friendly = humanizeTxError(err);
   const text = friendly.hint === undefined ? friendly.title : `${friendly.title} ${friendly.hint}`;
   if (friendly.code !== "unknown") return text;

@@ -2,11 +2,11 @@
 import {createAevumPublicClient} from "@aevum/sdk";
 import {StdioServerTransport} from "@modelcontextprotocol/sdk/server/stdio.js";
 import {resolveConfig} from "./config.js";
-import {SERVER_NAME, SERVER_VERSION, createHold8Server} from "./server.js";
+import {SERVER_NAME, SERVER_VERSION, createFiduciaServer} from "./server.js";
 import {createSigning, takePrivateKeyFromEnv} from "./signing.js";
 
 /**
- * stdio entrypoint for the Hold8 MCP server.
+ * stdio entrypoint for the Fiducia MCP server.
  *
  * Two hard rules live here.
  *
@@ -39,7 +39,7 @@ async function main(): Promise<void> {
     log,
   });
 
-  const server = createHold8Server({
+  const server = createFiduciaServer({
     client,
     vault: config.vault,
     explorerUrl: config.explorerUrl,
@@ -49,7 +49,7 @@ async function main(): Promise<void> {
   });
 
   log(
-    `[hold8-mcp] ${SERVER_NAME} v${SERVER_VERSION} on stdio — vault ${config.vault} ` +
+    `[fiducia-mcp] ${SERVER_NAME} v${SERVER_VERSION} on stdio — vault ${config.vault} ` +
       `(${config.vaultSource}) via ${config.rpcUrl}; signing ${signing.status().detail}`,
   );
 
@@ -59,6 +59,6 @@ async function main(): Promise<void> {
 main().catch((err: unknown) => {
   // The scrubber lives inside the signing gate, which may not exist yet, so
   // this path deliberately prints only the message and never the environment.
-  log(`[hold8-mcp] fatal: ${err instanceof Error ? err.message : String(err)}`);
+  log(`[fiducia-mcp] fatal: ${err instanceof Error ? err.message : String(err)}`);
   process.exit(1);
 });

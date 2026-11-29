@@ -1,6 +1,6 @@
 "use client";
 
-import type {Hold8Check} from "@aevum/sdk";
+import type {FiduciaCheck} from "@aevum/sdk";
 import type {ReactNode} from "react";
 
 import {Note} from "./ui";
@@ -39,7 +39,7 @@ export function ActionButton({
   children: ReactNode;
   onClick: () => void;
   /** A `can*` result, or any local precondition in the same shape. */
-  check?: Hold8Check;
+  check?: FiduciaCheck;
   busy?: boolean;
   busyLabel?: string;
   variant?: ActionVariant;
@@ -75,11 +75,11 @@ export function ActionButton({
 }
 
 /** `{ok:true}` / `{ok:false, reason}` without importing the SDK at a call site. */
-export const allow: Hold8Check = {ok: true};
-export const deny = (reason: string): Hold8Check => ({ok: false, reason});
+export const allow: FiduciaCheck = {ok: true};
+export const deny = (reason: string): FiduciaCheck => ({ok: false, reason});
 
 /** The first failing check, or `{ok: true}`. Mirrors the contract's ordering. */
-export function firstProblem(...checks: readonly (Hold8Check | undefined)[]): Hold8Check {
+export function firstProblem(...checks: readonly (FiduciaCheck | undefined)[]): FiduciaCheck {
   for (const check of checks) {
     if (check && !check.ok) return check;
   }

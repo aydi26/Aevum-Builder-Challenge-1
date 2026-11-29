@@ -6,7 +6,7 @@ import {PreAuthVault} from "../src/PreAuthVault.sol";
 import {IPreAuthVault} from "../src/interfaces/IPreAuthVault.sol";
 import {MockTUSD8} from "./mocks/MockTUSD8.sol";
 
-/// @title Hold8 scenario tests — run with `forge test --match-path "*Scenarios*" -vv`
+/// @title Fiducia scenario tests — run with `forge test --match-path "*Scenarios*" -vv`
 /// @notice These are not unit tests. The revert matrix and the boundary
 ///         conditions live in `PreAuthVault.t.sol`; the fuzz and solvency
 ///         invariants live in `PreAuthVault.invariant.t.sol`. This file exists to

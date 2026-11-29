@@ -1,6 +1,6 @@
 "use client";
 
-import {labelTusd8, shortenHex, type Hold8Event} from "@aevum/sdk";
+import {labelTusd8, shortenHex, type FiduciaEvent} from "@aevum/sdk";
 import {useState} from "react";
 
 import {blockLink, txLink} from "@/lib/contracts";
@@ -202,7 +202,7 @@ function HashRow({hash}: {hash: `0x${string}`}) {
  * The money line of a decoded event. Discriminated on `name`, so each branch
  * reaches only the fields that event actually carries.
  */
-function summarize(event: Hold8Event): string {
+function summarize(event: FiduciaEvent): string {
   switch (event.name) {
     case "HoldAuthorized":
       return `#${event.id} · ${labelTusd8(event.amount)} held for ${shortenHex(event.merchant)}`;
@@ -229,4 +229,4 @@ function summarize(event: Hold8Event): string {
   }
 }
 
-export {summarize as summarizeHold8Event};
+export {summarize as summarizeFiduciaEvent};

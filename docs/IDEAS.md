@@ -34,7 +34,7 @@
 > ERC-7715 / Spend Permissions put policy in a separate contract composed by a
 > trusted operator; (2) a different authority model — in `AuthCaptureEscrow`,
 > `authorize`, `capture` and `void` are each `onlySender(paymentInfo.operator)`
-> and `reclaim` is `onlySender(paymentInfo.payer)`, whereas Hold8 has no operator
+> and `reclaim` is `onlySender(paymentInfo.payer)`, whereas Fiducia has no operator
 > role at all, the merchant voids, and `reclaim` after expiry is permissionless so
 > a lost payer key cannot strand a hold; (3) a deterministic worker rather than a
 > trusted operator EOA; (4) a written state machine, storage layout, invariant set
@@ -71,7 +71,7 @@
 > Commerce Payments Protocol already ships an audited authorize-and-capture escrow
 > on Base. See `README.md` → "Prior work".
 
-> ## ✅ DECIDED (20 Nov): **Option A — Auth / Capture / Void**, shipped as **Hold8**,
+> ## ✅ DECIDED (20 Nov): **Option A — Auth / Capture / Void**, shipped as **Fiducia**,
 > with option C (scoped agent mandates) as the permission layer underneath, and a
 > **deterministic** agent performing autonomous captures inside its mandate.
 > Frontend: Next.js + wagmi/RainbowKit.

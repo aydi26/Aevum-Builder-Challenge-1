@@ -2,12 +2,12 @@ import {
   TUSD8,
   canCapture,
   capturableAmount,
-  describeHold8Revert,
+  describeFiduciaRevert,
   erc20Abi,
   explorer,
   extractRevertDetail,
   formatTusd8,
-  hold8Abi,
+  fiduciaAbi,
   readHold,
   readMandate,
   readMandateHeadroom,
@@ -18,7 +18,7 @@ import {
   type Mandate,
 } from "@aevum/sdk";
 import type {Address, Hex, PublicClient} from "viem";
-import {Hold8InputError} from "./amounts.js";
+import {FiduciaInputError} from "./amounts.js";
 import {money, renderHold, renderMandate, timestamp, type HoldView, type MandateView} from "./format.js";
 
 /**
@@ -69,8 +69,8 @@ export async function readHealth(ctx: VaultContext): Promise<HealthReport> {
     ctx.client.getChainId(),
     ctx.client.getBlockNumber(),
     ctx.client.getCode({address: ctx.vault}),
-    ctx.client.readContract({address: ctx.vault, abi: hold8Abi, functionName: "token"}),
-    ctx.client.readContract({address: ctx.vault, abi: hold8Abi, functionName: "maxHoldDuration"}),
+    ctx.client.readContract({address: ctx.vault, abi: fiduciaAbi, functionName: "token"}),
+    ctx.client.readContract({address: ctx.vault, abi: fiduciaAbi, functionName: "maxHoldDuration"}),
     readNextHoldId(ctx.client, ctx.vault),
     readSolvency(ctx.client, ctx.vault),
   ]);
@@ -332,7 +332,7 @@ export type CaptureQuote = {
  * agent that cannot see it has to spend gas to discover that a hold is already
  * closed, that a mandate was revoked, or that a cap is exhausted. An
  * `eth_call` costs nothing, returns the **decoded custom-error name**, and
- * `describeHold8Revert` turns that name and its arguments into the same
+ * `describeFiduciaRevert` turns that name and its arguments into the same
  * sentence the frontend would show a human.
  *
  * The contract is the authority. The SDK's own `canCapture` preview is
@@ -354,9 +354,9 @@ export async function quoteCapture(
     caller = hold.merchant;
     callerSource = "defaulted to the hold's merchant";
   } else {
-    throw new Hold8InputError(
+    throw new FiduciaInputError(
       `Hold #${args.id} has never been opened, so there is no merchant to quote against. ` +
-        `Pass \`caller\` explicitly, or call hold8_holds to see which ids exist.`,
+        `Pass \`caller\` explicitly, or call fiducia_holds to see which ids exist.`,
     );
   }
 
@@ -379,7 +379,7 @@ export async function quoteCapture(
   try {
     await ctx.client.simulateContract({
       address: ctx.vault,
-      abi: hold8Abi,
+      abi: fiduciaAbi,
       functionName: "capture",
       args: [args.id, args.amount],
       account: caller,
@@ -387,14 +387,14 @@ export async function quoteCapture(
     allowed = true;
     reason = describeAllowed(args.id, hold, args.amount, caller, isAgent);
     hint = isAgent
-      ? "Build it with hold8_build_capture, using this same caller as `from`."
-      : "Build it with hold8_build_capture. To take this amount and return the remainder to " +
+      ? "Build it with fiducia_build_capture, using this same caller as `from`."
+      : "Build it with fiducia_build_capture. To take this amount and return the remainder to " +
         "the payer in the same transaction, use captureAndClose instead — that entrypoint is " +
         "merchant-only.";
   } catch (err) {
     const detail = extractRevertDetail(err);
     if (detail === undefined) throw err;
-    const described = describeHold8Revert(detail.name, detail.args);
+    const described = describeFiduciaRevert(detail.name, detail.args);
     revert = {name: detail.name, args: detail.args.map(stringifyArg)};
     reason = described?.title ?? `The vault refused this capture with ${detail.name}.`;
     hint = described?.hint ?? null;
@@ -419,7 +419,7 @@ export async function quoteCapture(
         ? renderMandate(hold.merchant, caller, mandate, headroom, now, ctx.explorerUrl)
         : null,
     nextStep: allowed
-      ? "Nothing has been sent. hold8_quote_capture only simulates."
+      ? "Nothing has been sent. fiducia_quote_capture only simulates."
       : "Nothing has been sent, and no gas was spent. Fix the cause above and quote again.",
     method: `eth_call to capture(uint256,uint256) from ${caller}, against ${ctx.rpcUrl}`,
   };

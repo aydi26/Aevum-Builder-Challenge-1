@@ -81,7 +81,7 @@ describe("the chain-id guard", () => {
   });
 
   it("disables the signer from an observed chain id, before any send", async () => {
-    // getChainId would pass; the observation from hold8_health must still win.
+    // getChainId would pass; the observation from fiducia_health must still win.
     const {wallet, signing} = gate({chainId: 44005});
 
     signing.observeChainId(11_155_111);
@@ -112,7 +112,7 @@ describe("the signer's other bounds", () => {
   it("only signs transactions addressed to the configured vault", async () => {
     const {wallet, signing} = gate();
     await expect(signing.send({to: MERCHANT, data: "0xdeadbeef"})).rejects.toThrow(
-      /only signs transactions addressed to the Hold8 vault/,
+      /only signs transactions addressed to the Fiducia vault/,
     );
     expect(wallet.sent).toHaveLength(0);
   });
@@ -137,7 +137,7 @@ describe("the signer's other bounds", () => {
 });
 
 describe("the key leaves the environment", () => {
-  it("reads HOLD8_PRIVATE_KEY once and deletes it", () => {
+  it("reads FIDUCIA_PRIVATE_KEY once and deletes it", () => {
     const key = generatePrivateKey();
     const env: NodeJS.ProcessEnv = {[PRIVATE_KEY_ENV]: key, PATH: "/usr/bin"};
 
@@ -155,7 +155,7 @@ describe("the key leaves the environment", () => {
 });
 
 describe("the server echoes its own authority", () => {
-  it("reports signing off in hold8_stats with no key set", async () => {
+  it("reports signing off in fiducia_stats with no key set", async () => {
     const statsResult =
       "0x" +
       [7n, 1n, 1n, 1n, 4_370_000n, 1_040_000n, 1_030_000n, 250_000n]
@@ -169,7 +169,7 @@ describe("the server echoes its own authority", () => {
       }),
     });
 
-    const result = await call(client, "hold8_stats");
+    const result = await call(client, "fiducia_stats");
     expect(result.isError).toBe(false);
     expect(payload(result).signing).toBe(SIGNING_OFF_DETAIL);
   });
@@ -196,7 +196,7 @@ describe("the server echoes its own authority", () => {
       }),
     });
 
-    const result = await call(client, "hold8_sign_and_submit", {data: "0xdeadbeef"});
+    const result = await call(client, "fiducia_sign_and_submit", {data: "0xdeadbeef"});
     expect(result.isError).toBe(true);
     expect(result.text).not.toContain(key);
     expect(result.text).not.toContain(key.slice(2));

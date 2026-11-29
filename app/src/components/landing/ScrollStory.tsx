@@ -1,22 +1,39 @@
 "use client";
 
 import {AEVUM_CHAIN_ID} from "@aevum/sdk";
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useRef, useState, type ReactNode} from "react";
 
 /**
  * The scroll-driven opening.
  *
  * A tall empty runway scrolls; the viewport itself is pinned. Three parallel
  * lines draw themselves down the page, turn, cross, retract, and the whole
- * drawing scrolls up to meet the next beat — so the scrollbar is really
- * driving a timeline rather than a document. Five beats carry the argument the
- * rest of the page then backs with chain data.
+ * drawing slides up to meet the next beat — so the scrollbar is really driving
+ * a timeline rather than a document. Five beats carry the argument the rest of
+ * the page then backs with chain data.
+ *
+ * ## One flat colour, and black on it
+ *
+ * `#FFDE21` edge to edge, with no gradient, no mesh and no card. A landing
+ * page that has exactly one idea is better served by one surface: everything
+ * that is not the type or the lines is simply absent, so there is nothing to
+ * look at but the argument. Black on this yellow measures about 15:1, which is
+ * far past AA at any size — the only contrast risk left is the deliberately
+ * dimmed body copy, which is why it stops at 0.6 rather than the 0.4 a purely
+ * decorative treatment would use.
+ *
+ * ## Every dimension is relative
+ *
+ * Type is `clamp()` against `vw`, padding is `vw`, and the line geometry is
+ * computed from the live viewport on every resize rather than from constants.
+ * At 900px and at 2560px the composition is the same drawing, not the same
+ * drawing with more empty space around it.
  *
  * ## Why this is hand-rolled rather than a scroll library
  *
  * The choreography is the only thing on screen, so it has to be exact: a line
  * must finish drawing before its beat is readable, and must finish retracting
- * before the drawing scrolls. That is a phase table, not a set of tweens, and
+ * before the drawing slides. That is a phase table, not a set of tweens, and
  * expressing it directly is both smaller and clearer than bending a general
  * library into it. It costs one passive scroll listener and one rAF.
  *
@@ -28,13 +45,15 @@ import {useEffect, useRef, useState} from "react";
  *   - **`prefers-reduced-motion` gets no pinning at all.** Not a faster
  *     version — the beats render as ordinary stacked sections in normal flow.
  *     Hijacking the scrollbar *is* the motion; there is no gentle variant.
- *   - **Narrow screens get the same static fallback.** A 2000vh runway on a
+ *   - **Narrow screens get the same static fallback.** A 1500vh runway on a
  *     phone is a scroll distance nobody asked for, and the lines need width to
  *     read as anything.
  *   - **No JavaScript means the static fallback too.** The content is in the
  *     DOM from the first render and is never hidden by this component; the
  *     pinned mode is switched on after mount, once we know it is wanted.
  */
+
+const YELLOW = "#FFDE21";
 
 type Beat = {
   tag: string;
@@ -44,9 +63,9 @@ type Beat = {
 
 const BEATS: readonly Beat[] = [
   {
-    tag: "Hold8",
-    title: ["authorize · capture · void"],
-    body: "The missing half of a stablecoin payment, on Aevum testnet.",
+    tag: "Fiducia",
+    title: ["Hold the money.", "Charge what you owe."],
+    body: "The missing half of a stablecoin payment. Live on Aevum testnet.",
   },
   {
     tag: "001 — The gap",
@@ -77,10 +96,35 @@ const VH_PER_BEAT = 300;
 const MIN_PINNED_WIDTH = 900;
 
 const LINE_COUNT = 3;
-const LINE_GAP = 20;
-const CORNER = 65;
-const MARGIN = 80;
-const WIDTHS = [9, 7.5, 6];
+/** Three shades, so the strokes read as one line split rather than three. */
+const INKS = ["#0a0a0a", "#1a1a1a", "#2a2a2a"];
+
+/* ───────────────────────────── shared type scale ───────────────────────── */
+
+const TAG = "font-mono uppercase";
+const tagStyle = {
+  fontSize: "clamp(0.62rem, 0.75vw, 0.74rem)",
+  letterSpacing: "0.18em",
+  opacity: 0.45,
+} as const;
+
+const h1Style = {
+  fontSize: "clamp(2.2rem, 5.9vw, 5.4rem)",
+  lineHeight: 1.02,
+  letterSpacing: "-0.03em",
+} as const;
+
+const h2Style = {
+  fontSize: "clamp(2rem, 4.5vw, 4rem)",
+  lineHeight: 1.08,
+  letterSpacing: "-0.03em",
+} as const;
+
+const bodyStyle = {
+  fontSize: "clamp(1rem, 1.3vw, 1.2rem)",
+  lineHeight: 1.75,
+  opacity: 0.6,
+} as const;
 
 /* ───────────────────────────── phase table ─────────────────────────────── */
 
@@ -92,17 +136,19 @@ const WIDTHS = [9, 7.5, 6];
  * the travel so the next line starts where the eye already is.
  */
 const T = {
-  toB1: 0.1, // travel: title → beat 1
-  drawA: 0.21, // beat 1 held: line A draws
-  pullA: 0.28, // beat 1 held: line A retracts
-  toB2: 0.37, // travel: beat 1 → beat 2  (+ lines slide up)
-  drawB: 0.47, // beat 2 held: line B draws
-  pullB: 0.54, // beat 2 held: line B retracts
-  toB3: 0.63, // travel: beat 2 → beat 3  (+ slide up)
-  drawC: 0.73, // beat 3 held: line C draws
-  pullC: 0.8, // beat 3 held: line C retracts
-  toB4: 0.9, // travel: beat 3 → beat 4  (+ slide up)
-  // 0.9 → 1 : beat 4 held, then the runway releases
+  toB1: 0.08, // travel: title → beat 1
+  drawA: 0.17, // beat 1 held: line A draws
+  pullA: 0.23, // beat 1 held: line A retracts
+  toB2: 0.31, // travel: beat 1 → beat 2  (+ lines slide up)
+  drawB: 0.4, // beat 2 held: line B draws
+  pullB: 0.46, // beat 2 held: line B retracts
+  toB3: 0.54, // travel: beat 2 → beat 3  (+ slide up)
+  drawC: 0.63, // beat 3 held: line C draws
+  pullC: 0.69, // beat 3 held: line C retracts
+  toB4: 0.77, // travel: beat 3 → beat 4  (+ slide up)
+  drawD: 0.87, // beat 4 held: line D draws
+  pullD: 0.94, // beat 4 held: line D retracts
+  // 0.94 → 1 : the last beat stands alone, then the runway releases
 } as const;
 
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -110,6 +156,8 @@ const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 /** Progress of `t` through the window `[a, b]`. */
 const span = (t: number, a: number, b: number) => clamp01((t - a) / (b - a));
+/** The CSS `clamp()` idea, in JavaScript, for geometry that must be numeric. */
+const fit = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
 /** Which beat is centred, as a fractional index, so travel is continuous. */
 function trackPosition(t: number): number {
@@ -125,74 +173,109 @@ function trackPosition(t: number): number {
 
 /* ─────────────────────────────── geometry ──────────────────────────────── */
 
-type Line = {d: string; width: number; opacity: number};
+type Line = {d: string; width: number; ink: string};
 
 /**
- * Three lines, each a thinner, fainter copy of the one before it, so they read
- * as one stroke that has been split rather than as unrelated paths.
+ * Three lines, each thinner and a shade lighter than the last.
  *
- * Each is stacked exactly **one viewport below** the last, and each slide moves
- * the drawing up by exactly one viewport. That is the whole invariant: a line
- * is on screen when its turn comes, and the arithmetic cannot drift. Deriving
- * the slides from a chain of corner radii and fractions — which is what this
- * did first — put line B at 1181px inside a 900px frame, lit and off screen,
- * because the slide that would have brought it into view does not happen until
- * *after* it draws.
+ * Every measurement is a fraction of the live viewport, bounded so the drawing
+ * neither disappears on a laptop nor turns into a cable on a 4K monitor.
+ *
+ * Each line is stacked exactly **one viewport below** the last, and each slide
+ * moves the drawing up by exactly one viewport. That is the whole invariant: a
+ * line is on screen when its turn comes, and the arithmetic cannot drift.
+ * Deriving the slides from a chain of corner radii and fractions — which is
+ * what this did first — put line B at 1181px inside a 900px frame, lit and off
+ * screen, because the slide that would have brought it into view does not
+ * happen until *after* it draws.
  *
  * They alternate direction so the eye is handed left, then right, then left:
  *   A: down the left, turn, across to the right, turn, away down the right.
  *   B: in from the right, across to the left, turn, away down the left.
  *   C: in from the left, across to the right, turn, away down the right.
  */
-function buildLines(w: number, h: number): {a: Line[]; b: Line[]; c: Line[]; slide: number} {
+function buildLines(
+  w: number,
+  h: number,
+): {a: Line[]; b: Line[]; c: Line[]; d: Line[]; slide: number; inset: number} {
   const a: Line[] = [];
   const b: Line[] = [];
   const c: Line[] = [];
+  const d: Line[] = [];
 
+  const margin = fit(w * 0.055, 32, 120);
+  const corner = fit(h * 0.075, 34, 86);
+  const gap = fit(w * 0.015, 11, 26);
   const turnY = h * 0.72;
   const tail = h * 0.55; // how far a line runs off the bottom before it ends
 
+  /**
+   * How far the type must stay clear of the drawing.
+   *
+   * Derived from the same numbers the paths are, rather than written out as a
+   * padding that looked about right: a hand-picked value held at one width and
+   * then let the descending strokes cut straight through the headline and clip
+   * the tag at another. This is the outermost stroke's far edge plus a margin
+   * of its own, so the clearance holds at every viewport by construction.
+   */
+  const widest = gap * 0.48;
+  const inset = margin + (LINE_COUNT - 1) * gap + widest + fit(w * 0.035, 28, 88);
+
   for (let i = 0; i < LINE_COUNT; i++) {
-    const off = i * LINE_GAP;
-    const left = MARGIN + off;
-    const right = w - MARGIN - off;
-    const width = WIDTHS[i];
-    const opacity = (1 - i * 0.22) * 0.55;
+    const off = i * gap;
+    const left = margin + off;
+    const right = w - margin - off;
+    const width = gap * (0.48 - i * 0.09);
+    const ink = INKS[i];
 
     const yA = turnY + off;
     a.push({
       d:
-        `M ${left} ${-40} L ${left} ${yA - CORNER}` +
-        ` Q ${left} ${yA} ${left + CORNER} ${yA}` +
-        ` L ${right - CORNER} ${yA}` +
-        ` Q ${right} ${yA} ${right} ${yA + CORNER}` +
+        `M ${left} ${-corner} L ${left} ${yA - corner}` +
+        ` Q ${left} ${yA} ${left + corner} ${yA}` +
+        ` L ${right - corner} ${yA}` +
+        ` Q ${right} ${yA} ${right} ${yA + corner}` +
         ` L ${right} ${yA + tail}`,
       width,
-      opacity,
+      ink,
     });
 
     const yB = h + turnY + off;
     b.push({
       d:
-        `M ${w + 240} ${yB} L ${left + CORNER} ${yB}` +
-        ` Q ${left} ${yB} ${left} ${yB + CORNER}` +
+        `M ${w + margin * 2} ${yB} L ${left + corner} ${yB}` +
+        ` Q ${left} ${yB} ${left} ${yB + corner}` +
         ` L ${left} ${yB + tail}`,
       width,
-      opacity,
+      ink,
     });
 
     const yC = 2 * h + turnY + off;
     c.push({
       d:
-        `M ${-240} ${yC} L ${right - CORNER} ${yC}` +
-        ` Q ${right} ${yC} ${right} ${yC + CORNER}` +
+        `M ${-margin * 2} ${yC} L ${right - corner} ${yC}` +
+        ` Q ${right} ${yC} ${right} ${yC + corner}` +
         ` L ${right} ${yC + tail}`,
       width,
-      opacity,
+      ink,
+    });
+
+    // The closing line. It alternates back to the left like B, so the last
+    // beat is handed the same way the second one was — and it is the only one
+    // that turns *upward* at the end, because this beat is about money going
+    // back rather than onward.
+    const yD = 3 * h + turnY + off;
+    d.push({
+      d:
+        `M ${w + margin * 2} ${yD} L ${left + corner} ${yD}` +
+        ` Q ${left} ${yD} ${left} ${yD - corner}` +
+        ` L ${left} ${yD - tail}`,
+      width,
+      ink,
     });
   }
 
-  return {a, b, c, slide: h};
+  return {a, b, c, d, slide: h, inset};
 }
 
 /* ─────────────────────────────── component ─────────────────────────────── */
@@ -231,46 +314,50 @@ export function ScrollStory() {
  * The same five beats as ordinary sections.
  *
  * Deliberately not a degraded version of the pinned one: it is the whole
- * argument, readable top to bottom, with a rule between beats standing in for
- * the line that joins them.
+ * argument, readable top to bottom, with a hairline between beats standing in
+ * for the line that joins them.
  */
 function Stacked() {
   return (
-    <section className="relative isolate overflow-hidden rounded-3xl border border-line">
-      <Mesh />
-      <div className="mx-auto max-w-3xl px-6 py-20 sm:px-10">
-        {BEATS.map((beat, index) => (
-          <div
-            key={beat.tag}
-            className={index > 0 ? "mt-14 border-t border-line pt-14" : undefined}
-          >
-            <p className="font-mono text-xs tracking-[0.18em] text-ink-soft uppercase">
-              {beat.tag}
-            </p>
-            {index === 0 ? (
-              <h1 className="mt-5 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-                Hold the money.
-                <br />
-                <GradientText>Charge what you owe.</GradientText>
-              </h1>
-            ) : (
-              <h2 className="mt-5 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
-                {beat.title.map((line, i) => (
-                  <span key={line} className="block">
-                    {i === beat.title.length - 1 && index > 0 ? (
-                      <GradientText>{line}</GradientText>
-                    ) : (
-                      line
-                    )}
-                  </span>
-                ))}
-              </h2>
-            )}
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-ink-soft">{beat.body}</p>
-          </div>
-        ))}
-        <Ctas className="mt-14" />
-      </div>
+    <section
+      className="w-full px-[clamp(1.25rem,6vw,6rem)] pt-[7rem] pb-[clamp(3rem,8vw,7rem)]"
+      style={{background: YELLOW, color: "#0a0a0a"}}
+    >
+      {BEATS.map((beat, index) => (
+        <div
+          key={beat.tag}
+          className={
+            index > 0
+              ? "mt-[clamp(2.5rem,7vw,5rem)] border-t border-black/15 pt-[clamp(2.5rem,7vw,5rem)]"
+              : undefined
+          }
+        >
+          <p className={TAG} style={tagStyle}>
+            {beat.tag}
+          </p>
+          {index === 0 ? (
+            <h1 className="mt-[1.1rem] font-semibold text-balance" style={h1Style}>
+              {beat.title.map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
+            </h1>
+          ) : (
+            <h2 className="mt-[1.1rem] font-semibold text-balance" style={h2Style}>
+              {beat.title.map((line) => (
+                <span key={line} className="block">
+                  {line}
+                </span>
+              ))}
+            </h2>
+          )}
+          <p className="mt-[1.3rem] max-w-[34rem]" style={bodyStyle}>
+            {beat.body}
+          </p>
+          {index === 0 ? <Ctas className="mt-[2rem]" /> : null}
+        </div>
+      ))}
     </section>
   );
 }
@@ -279,9 +366,8 @@ function Stacked() {
 
 function Pinned({size}: {size: {w: number; h: number}}) {
   const {w, h} = size;
-  const {a, b, c, slide} = buildLines(w, h);
+  const {a, b, c, d, slide, inset} = buildLines(w, h);
 
-  const frame = useRef<HTMLDivElement | null>(null);
   const runway = useRef<HTMLDivElement | null>(null);
   const track = useRef<HTMLDivElement | null>(null);
   const linesG = useRef<SVGGElement | null>(null);
@@ -290,6 +376,7 @@ function Pinned({size}: {size: {w: number; h: number}}) {
   const pathsA = useRef<(SVGPathElement | null)[]>([]);
   const pathsB = useRef<(SVGPathElement | null)[]>([]);
   const pathsC = useRef<(SVGPathElement | null)[]>([]);
+  const pathsD = useRef<(SVGPathElement | null)[]>([]);
   const beatEls = useRef<(HTMLDivElement | null)[]>([]);
   const queued = useRef<number | undefined>(undefined);
 
@@ -307,7 +394,7 @@ function Pinned({size}: {size: {w: number; h: number}}) {
       const t = clamp01(-top / Math.max(travel, 1));
 
       if (bar.current) bar.current.style.transform = `scaleX(${t})`;
-      if (hint.current) hint.current.style.opacity = t > 0.02 ? "0" : "0.45";
+      if (hint.current) hint.current.style.opacity = t > 0.02 ? "0" : "0.5";
 
       // The content track: one viewport height per beat.
       if (track.current) {
@@ -324,12 +411,8 @@ function Pinned({size}: {size: {w: number; h: number}}) {
       if (linesG.current) linesG.current.setAttribute("transform", `translate(0, ${-up})`);
 
       // Head and tail per line. The tail never overtakes the head, so a line
-      // is drawn, read, then pulled away in the same direction it arrived.
-      const draw = (
-        els: (SVGPathElement | null)[],
-        headT: number,
-        tailT: number,
-      ) => {
+      // is drawn, read, then pulled away in the direction it arrived.
+      const draw = (els: (SVGPathElement | null)[], headT: number, tailT: number) => {
         els.forEach((el, i) => {
           if (!el) return;
           const stagger = i * 0.05;
@@ -338,14 +421,14 @@ function Pinned({size}: {size: {w: number; h: number}}) {
           const len = el.getTotalLength();
           const from = tail * len;
           const visible = Math.max(0, head * len - from);
-          el.style.strokeDasharray =
-            visible <= 0 ? `0 ${len}` : `0 ${from} ${visible} ${len}`;
+          el.style.strokeDasharray = visible <= 0 ? `0 ${len}` : `0 ${from} ${visible} ${len}`;
         });
       };
 
       draw(pathsA.current, span(t, T.toB1 - 0.03, T.drawA), span(t, T.drawA, T.pullA));
       draw(pathsB.current, span(t, T.toB2 - 0.03, T.drawB), span(t, T.drawB, T.pullB));
       draw(pathsC.current, span(t, T.toB3 - 0.03, T.drawC), span(t, T.drawC, T.pullC));
+      draw(pathsD.current, span(t, T.toB4 - 0.03, T.drawD), span(t, T.drawD, T.pullD));
 
       // A beat is lit while the track is near it.
       const where = trackPosition(t);
@@ -353,7 +436,7 @@ function Pinned({size}: {size: {w: number; h: number}}) {
         if (!el) return;
         const near = clamp01(1 - Math.abs(where - i) * 1.8);
         el.style.opacity = String(near);
-        el.style.transform = `translateY(${(1 - near) * 34}px)`;
+        el.style.transform = `translateY(${(1 - near) * 2.2}rem)`;
       });
     };
 
@@ -369,75 +452,49 @@ function Pinned({size}: {size: {w: number; h: number}}) {
     };
   }, [h, slide]);
 
+  const strokes = (lines: Line[], store: typeof pathsA, key: string) =>
+    lines.map((line, i) => (
+      <path
+        key={`${key}${i}`}
+        ref={(el) => {
+          store.current[i] = el;
+        }}
+        d={line.d}
+        fill="none"
+        stroke={line.ink}
+        strokeWidth={line.width}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    ));
+
   return (
-    <div ref={runway} className="relative" style={{height: `${BEATS.length * VH_PER_BEAT}vh`}}>
+    <div
+      ref={runway}
+      className="relative w-full"
+      style={{height: `${BEATS.length * VH_PER_BEAT}vh`, background: YELLOW}}
+    >
+      {/* Outside the pinned frame on purpose. `position: sticky` creates a
+          stacking context, so a bar inside it could never rise above the
+          app header; out here it can, and the header is `z-40`. */}
       <div
-        ref={frame}
-        className="sticky top-0 h-screen overflow-hidden rounded-3xl border border-line"
-      >
-        <Mesh />
+        ref={bar}
+        aria-hidden="true"
+        className="fixed top-0 left-0 z-50 h-[2px] w-full origin-left bg-black/35"
+        style={{transform: "scaleX(0)"}}
+      />
 
-        {/* Along the bottom, not the top. The app's own header is `sticky
-            top-0` with a higher stacking order, so a bar at the top of this
-            frame would be painted over and never seen by anyone. */}
-        <div
-          ref={bar}
-          aria-hidden="true"
-          className="absolute bottom-0 left-0 z-30 h-0.5 w-full origin-left bg-brand/50"
-          style={{transform: "scaleX(0)"}}
-        />
-
+      <div className="sticky top-0 h-screen w-full overflow-hidden" style={{color: "#0a0a0a"}}>
         <svg
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-0 h-full w-full"
           style={{overflow: "visible"}}
         >
           <g ref={linesG}>
-            {a.map((line, i) => (
-              <path
-                key={`a${i}`}
-                ref={(el) => {
-                  pathsA.current[i] = el;
-                }}
-                d={line.d}
-                fill="none"
-                stroke="var(--color-brand)"
-                strokeWidth={line.width}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={line.opacity}
-              />
-            ))}
-            {b.map((line, i) => (
-              <path
-                key={`b${i}`}
-                ref={(el) => {
-                  pathsB.current[i] = el;
-                }}
-                d={line.d}
-                fill="none"
-                stroke="var(--color-brand)"
-                strokeWidth={line.width}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={line.opacity}
-              />
-            ))}
-            {c.map((line, i) => (
-              <path
-                key={`c${i}`}
-                ref={(el) => {
-                  pathsC.current[i] = el;
-                }}
-                d={line.d}
-                fill="none"
-                stroke="var(--color-brand)"
-                strokeWidth={line.width}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                opacity={line.opacity}
-              />
-            ))}
+            {strokes(a, pathsA, "a")}
+            {strokes(b, pathsB, "b")}
+            {strokes(c, pathsC, "c")}
+            {strokes(d, pathsD, "d")}
           </g>
         </svg>
 
@@ -445,47 +502,52 @@ function Pinned({size}: {size: {w: number; h: number}}) {
             by `index * h` centres it. */}
         <div ref={track} className="absolute inset-x-0 top-0 z-10 will-change-transform">
           {BEATS.map((beat, index) => (
-            <div key={beat.tag} className="flex h-screen items-center px-[12%]">
+            <div
+              key={beat.tag}
+              className="flex h-screen items-center"
+              style={{paddingLeft: inset, paddingRight: inset}}
+            >
               <div
                 ref={(el) => {
                   beatEls.current[index] = el;
                 }}
                 className={
                   index === 0
-                    ? "mx-auto max-w-2xl text-center"
+                    ? "mx-auto max-w-[58rem] text-center"
                     : index % 2 === 0
-                      ? "ml-auto max-w-xl text-right"
-                      : "max-w-xl"
+                      ? "ml-auto max-w-[36rem] text-right"
+                      : "max-w-[36rem]"
                 }
               >
-                <p className="font-mono text-xs tracking-[0.18em] text-ink-soft uppercase">
+                <p className={TAG} style={tagStyle}>
                   {beat.tag}
                 </p>
                 {index === 0 ? (
                   <>
-                    <h1 className="mt-5 text-5xl font-semibold tracking-tight text-balance lg:text-7xl lg:leading-[1.05]">
-                      Hold the money.
-                      <br />
-                      <GradientText>Charge what you owe.</GradientText>
+                    <h1 className="mt-[1.3rem] font-semibold text-balance" style={h1Style}>
+                      {beat.title.map((line) => (
+                        <span key={line} className="block">
+                          {line}
+                        </span>
+                      ))}
                     </h1>
-                    <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-ink-soft">
+                    <p className="mx-auto mt-[1.6rem] max-w-[32rem]" style={bodyStyle}>
                       {beat.body}
                     </p>
-                    <Ctas className="mt-9 justify-center" />
+                    <Ctas className="mt-[2.2rem] justify-center" />
                   </>
                 ) : (
                   <>
-                    <h2 className="mt-5 text-4xl font-semibold tracking-tight text-balance lg:text-6xl lg:leading-[1.06]">
-                      {beat.title.map((line, i) => (
+                    <h2 className="mt-[1.3rem] font-semibold text-balance" style={h2Style}>
+                      {beat.title.map((line) => (
                         <span key={line} className="block">
-                          {i === beat.title.length - 1 ? <GradientText>{line}</GradientText> : line}
+                          {line}
                         </span>
                       ))}
                     </h2>
                     <p
-                      className={`mt-6 max-w-lg text-lg leading-relaxed text-ink-soft ${
-                        index % 2 === 0 ? "ml-auto" : ""
-                      }`}
+                      className={`mt-[1.6rem] max-w-[30rem] ${index % 2 === 0 ? "ml-auto" : ""}`}
+                      style={bodyStyle}
                     >
                       {beat.body}
                     </p>
@@ -499,10 +561,14 @@ function Pinned({size}: {size: {w: number; h: number}}) {
         <div
           ref={hint}
           aria-hidden="true"
-          className="absolute bottom-8 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2 font-mono text-[0.6rem] tracking-[0.2em] text-ink-soft uppercase transition-opacity duration-500"
-          style={{opacity: 0.45}}
+          className="absolute bottom-[2rem] left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-[0.5rem] font-mono uppercase transition-opacity duration-500"
+          style={{
+            opacity: 0.5,
+            fontSize: "clamp(0.55rem, 0.7vw, 0.65rem)",
+            letterSpacing: "0.2em",
+          }}
         >
-          <span className="size-1 animate-ping rounded-full bg-brand" />
+          <span className="size-[0.25rem] animate-ping rounded-full bg-black" />
           scroll
         </div>
       </div>
@@ -512,56 +578,33 @@ function Pinned({size}: {size: {w: number; h: number}}) {
 
 /* ──────────────────────────────── shared ───────────────────────────────── */
 
-/**
- * The light-mode stops are darker than the obvious pick: the gradient runs to
- * the bottom-right, so its *end* is what most of a line is painted in, and the
- * bright stops measured 1.8:1 against this mesh. `selection:bg-transparent` is
- * the subtler fix — with `bg-clip-text` the gradient *is* the background and the
- * glyphs are transparent, so a selection highlight paints over it with nothing
- * on top, erasing the line on any drag or Ctrl+A.
- */
-function GradientText({children}: {children: React.ReactNode}) {
-  return (
-    <span className="bg-gradient-to-br from-brand via-sky-600 to-cyan-600 bg-clip-text text-transparent selection:bg-transparent dark:via-sky-400 dark:to-cyan-300">
-      {children}
-    </span>
-  );
-}
-
 function Ctas({className = ""}: {className?: string}) {
   return (
-    <div className={`flex flex-wrap items-center gap-3 ${className}`}>
-      {/* `--color-brand` is a mid-violet in light and a *light* violet in dark,
-          so one foreground cannot serve both: white on the dark scheme's brand
-          measures 2.61:1. */}
+    <div className={`flex flex-wrap items-center gap-[0.7rem] ${className}`}>
+      {/* Black on the yellow and yellow on the black, so the primary action
+          inverts the page rather than introducing a third colour. */}
       <a
         href="/holds"
-        className="group inline-flex items-center gap-2 rounded-xl bg-brand px-7 py-3 text-sm font-semibold text-white transition hover:opacity-90 dark:text-[oklch(0.17_0.015_265)]"
+        className="group inline-flex items-center gap-[0.5rem] rounded-[0.6rem] bg-black px-[clamp(1.2rem,2.2vw,1.9rem)] py-[0.8rem] font-semibold transition hover:opacity-85"
+        style={{color: YELLOW, fontSize: "clamp(0.85rem, 1vw, 0.95rem)"}}
       >
         See the live holds
-        <svg
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5"
-        >
-          <path d="M13 7l5 5-5 5M18 12H6" />
-        </svg>
+        <Arrow />
       </a>
       <a
         href="/merchant"
-        className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface-raised/80 px-7 py-3 text-sm font-semibold backdrop-blur transition hover:border-brand/50"
+        className="inline-flex items-center gap-[0.5rem] rounded-[0.6rem] border border-black/25 px-[clamp(1.2rem,2.2vw,1.9rem)] py-[0.8rem] font-semibold transition hover:border-black"
+        style={{fontSize: "clamp(0.85rem, 1vw, 0.95rem)"}}
       >
         Merchant console
       </a>
-      <span className="inline-flex items-center gap-2 px-1 font-mono text-xs text-ink-soft">
-        <span className="relative flex size-1.5">
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-ok opacity-70" />
-          <span className="relative inline-flex size-1.5 rounded-full bg-ok" />
+      <span
+        className="inline-flex items-center gap-[0.5rem] px-[0.3rem] font-mono"
+        style={{fontSize: "clamp(0.68rem, 0.8vw, 0.78rem)", opacity: 0.55}}
+      >
+        <span className="relative flex size-[0.4rem]">
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-black opacity-70" />
+          <span className="relative inline-flex size-[0.4rem] rounded-full bg-black" />
         </span>
         chain {AEVUM_CHAIN_ID}
       </span>
@@ -569,32 +612,19 @@ function Ctas({className = ""}: {className?: string}) {
   );
 }
 
-/** Lighting, not information: `aria-hidden` and inert throughout. */
-function Mesh() {
+function Arrow(): ReactNode {
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
-      <div className="absolute inset-0 bg-gradient-to-br from-sky-50 via-surface to-indigo-50 dark:from-[oklch(0.21_0.055_255)] dark:via-[oklch(0.17_0.03_262)] dark:to-[oklch(0.19_0.05_275)]" />
-      {/* A literal light violet rather than `var(--color-brand)`, and dim: in
-          light mode the brand token is a mid-dark violet, and at this pool's
-          falloff `text-ink-soft` measured 2.6:1 against the 4.5:1 it needs. */}
-      <div
-        className="absolute -top-[20%] -left-[10%] size-[60%] rounded-full opacity-25 blur-[120px] dark:opacity-35"
-        style={{background: "radial-gradient(circle, oklch(0.72 0.12 285) 0%, transparent 70%)"}}
-      />
-      <div
-        className="absolute -right-[10%] -bottom-[10%] size-[50%] rounded-full opacity-25 blur-[100px] dark:opacity-30"
-        style={{background: "radial-gradient(circle, oklch(0.68 0.16 230) 0%, transparent 70%)"}}
-      />
-      <div
-        className="absolute inset-0 opacity-[0.045] dark:opacity-[0.07]"
-        style={{
-          backgroundImage:
-            "linear-gradient(var(--color-ink) 1px, transparent 1px), linear-gradient(90deg, var(--color-ink) 1px, transparent 1px)",
-          backgroundSize: "60px 60px",
-          maskImage: "radial-gradient(120% 80% at 50% 30%, #000 25%, transparent 78%)",
-          WebkitMaskImage: "radial-gradient(120% 80% at 50% 30%, #000 25%, transparent 78%)",
-        }}
-      />
-    </div>
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="size-[1em] shrink-0 transition-transform group-hover:translate-x-[0.15em]"
+    >
+      <path d="M13 7l5 5-5 5M18 12H6" />
+    </svg>
   );
 }

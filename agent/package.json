@@ -2,7 +2,7 @@
   "name": "@aevum/agent",
   "private": true,
   "version": "0.1.0",
-  "description": "Hold8's deterministic capture agent — captures under an on-chain mandate, sweeps expired holds, and proves the guardrails with real reverted transactions.",
+  "description": "Fiducia's deterministic capture agent — captures under an on-chain mandate, sweeps expired holds, and proves the guardrails with real reverted transactions.",
   "license": "MIT",
   "type": "module",
   "scripts": {

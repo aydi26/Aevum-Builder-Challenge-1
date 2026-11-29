@@ -2,15 +2,15 @@ import {encodeAbiParameters, encodeEventTopics, type Hex, type Log} from "viem";
 import {describe, expect, it} from "vitest";
 import {
   DEFAULT_LOG_CHUNK_SPAN,
-  Hold8BlockRangeError,
-  Hold8LogScanError,
+  FiduciaBlockRangeError,
+  FiduciaLogScanError,
   MAX_LOG_BLOCK_SPAN,
   MIN_LOG_CHUNK_SPAN,
-  fetchHold8Logs,
-  fetchHold8LogsInBlock,
-  hold8EventsFromLogs,
-  type FetchHold8LogsOptions,
-  type Hold8LogReader,
+  fetchFiduciaLogs,
+  fetchFiduciaLogsInBlock,
+  fiduciaEventsFromLogs,
+  type FetchFiduciaLogsOptions,
+  type FiduciaLogReader,
 } from "../src/events.js";
 import {tusd8} from "../src/tokens.js";
 import {AGENT, BLOCK_HASH, EXPIRY, MERCHANT, PAYER, TX_HASH, VAULT} from "./fixtures.js";
@@ -23,7 +23,7 @@ type GetLogsArgs = {fromBlock?: bigint; toBlock?: bigint; blockHash?: Hex};
 type Recorded = {fromBlock?: bigint; toBlock?: bigint; blockHash?: Hex};
 
 type Stub = {
-  client: Hold8LogReader;
+  client: FiduciaLogReader;
   calls: Recorded[];
   spans: () => bigint[];
 };
@@ -78,7 +78,7 @@ function stubLogs(opts: {
     // The stub implements only what the readers call; viem's full generic
     // signature is not reproducible by hand, so it is asserted once here
     // instead of being spread across every test.
-  } as unknown as Hold8LogReader;
+  } as unknown as FiduciaLogReader;
 
   return {
     client,
@@ -90,8 +90,8 @@ function stubLogs(opts: {
   };
 }
 
-function scan(client: Hold8LogReader, over: Partial<FetchHold8LogsOptions> = {}) {
-  return fetchHold8Logs(client, {
+function scan(client: FiduciaLogReader, over: Partial<FetchFiduciaLogsOptions> = {}) {
+  return fetchFiduciaLogs(client, {
     address: VAULT,
     fromBlock: 0n,
     toBlock: 0n,
@@ -216,13 +216,13 @@ describe("block range constants", () => {
   });
 });
 
-describe("fetchHold8Logs refuses an unbounded query", () => {
+describe("fetchFiduciaLogs refuses an unbounded query", () => {
   it("throws rather than let an empty result mean 'no activity'", async () => {
     const {client, calls} = stubLogs();
-    const bad = {address: VAULT} as unknown as FetchHold8LogsOptions;
+    const bad = {address: VAULT} as unknown as FetchFiduciaLogsOptions;
 
-    await expect(fetchHold8Logs(client, bad)).rejects.toBeInstanceOf(Hold8BlockRangeError);
-    await expect(fetchHold8Logs(client, bad)).rejects.toThrowError(
+    await expect(fetchFiduciaLogs(client, bad)).rejects.toBeInstanceOf(FiduciaBlockRangeError);
+    await expect(fetchFiduciaLogs(client, bad)).rejects.toThrowError(
       /needs an explicit fromBlock/,
     );
     // And crucially, it never reached the RPC.
@@ -231,8 +231,8 @@ describe("fetchHold8Logs refuses an unbounded query", () => {
 
   it("throws when only toBlock is missing", async () => {
     const {client} = stubLogs();
-    const bad = {address: VAULT, fromBlock: 1n} as unknown as FetchHold8LogsOptions;
-    await expect(fetchHold8Logs(client, bad)).rejects.toThrowError(/needs an explicit toBlock/);
+    const bad = {address: VAULT, fromBlock: 1n} as unknown as FetchFiduciaLogsOptions;
+    await expect(fetchFiduciaLogs(client, bad)).rejects.toThrowError(/needs an explicit toBlock/);
   });
 
   it("rejects a negative bound", async () => {
@@ -244,8 +244,8 @@ describe("fetchHold8Logs refuses an unbounded query", () => {
 
   it("rejects a missing address", async () => {
     const {client} = stubLogs();
-    const bad = {fromBlock: 0n, toBlock: 10n} as unknown as FetchHold8LogsOptions;
-    await expect(fetchHold8Logs(client, bad)).rejects.toThrowError(/needs the vault address/);
+    const bad = {fromBlock: 0n, toBlock: 10n} as unknown as FetchFiduciaLogsOptions;
+    await expect(fetchFiduciaLogs(client, bad)).rejects.toThrowError(/needs the vault address/);
   });
 
   it("demonstrates the trap it is guarding: the stub answers [] for no bounds", async () => {
@@ -257,7 +257,7 @@ describe("fetchHold8Logs refuses an unbounded query", () => {
   });
 });
 
-describe("fetchHold8Logs chunking", () => {
+describe("fetchFiduciaLogs chunking", () => {
   it("walks a wide range in chunks the node accepts", async () => {
     const {client, calls, spans} = stubLogs({maxSpan: MAX_LOG_BLOCK_SPAN});
     const result = await scan(client, {fromBlock: 1n, toBlock: 2500n});
@@ -330,7 +330,7 @@ describe("fetchHold8Logs chunking", () => {
   });
 });
 
-describe("fetchHold8Logs adapts to a stricter provider", () => {
+describe("fetchFiduciaLogs adapts to a stricter provider", () => {
   it("halves the window when told the range is too large, then keeps the smaller one", async () => {
     // A provider that only allows 400, while we default to the node's 1000.
     const {client, spans} = stubLogs({maxSpan: 400n});
@@ -348,8 +348,8 @@ describe("fetchHold8Logs adapts to a stricter provider", () => {
       await scan(client, {fromBlock: 500n, toBlock: 600n, retries: 2});
       expect.unreachable("should have thrown");
     } catch (err) {
-      expect(err).toBeInstanceOf(Hold8LogScanError);
-      const scanErr = err as Hold8LogScanError;
+      expect(err).toBeInstanceOf(FiduciaLogScanError);
+      const scanErr = err as FiduciaLogScanError;
       expect(scanErr.resumeFromBlock).toBe(500n);
       expect(scanErr.message).toMatch(/blocks 500–600 after 2 attempts/);
       expect(scanErr.cause).toBeInstanceOf(Error);
@@ -365,10 +365,10 @@ describe("fetchHold8Logs adapts to a stricter provider", () => {
   });
 });
 
-describe("fetchHold8LogsInBlock", () => {
+describe("fetchFiduciaLogsInBlock", () => {
   it("queries by blockHash, which bypasses the range cap entirely", async () => {
     const {client, calls} = stubLogs({logs: [holdAuthorizedLog(7n, 0, 3n)]});
-    const events = await fetchHold8LogsInBlock(client, {address: VAULT, blockHash: BLOCK_HASH});
+    const events = await fetchFiduciaLogsInBlock(client, {address: VAULT, blockHash: BLOCK_HASH});
     expect(calls).toEqual([{fromBlock: undefined, toBlock: undefined, blockHash: BLOCK_HASH}]);
     expect(events).toHaveLength(1);
     expect(events[0]?.name).toBe("HoldAuthorized");
@@ -377,7 +377,7 @@ describe("fetchHold8LogsInBlock", () => {
 
 describe("decoding", () => {
   it("decodes HoldAuthorized into a typed object", () => {
-    const [event] = hold8EventsFromLogs([holdAuthorizedLog(12n, 3, 9n)]);
+    const [event] = fiduciaEventsFromLogs([holdAuthorizedLog(12n, 3, 9n)]);
     expect(event).toBeDefined();
     if (event?.name !== "HoldAuthorized") throw new Error("wrong event");
     expect(event.id).toBe(9n);
@@ -396,7 +396,7 @@ describe("decoding", () => {
     // Three release paths, one event each: void -> HoldVoided,
     // reclaim -> HoldReclaimed, captureAndClose's refund -> RemainderReleased.
     // Decoding only two would make a "returned to payer" total come out short.
-    const [event] = hold8EventsFromLogs([remainderReleasedLog(30n, 1, 4n)]);
+    const [event] = fiduciaEventsFromLogs([remainderReleasedLog(30n, 1, 4n)]);
     if (event?.name !== "RemainderReleased") throw new Error("wrong event");
     expect(event.id).toBe(4n);
     expect(event.payer).toBe(PAYER);
@@ -412,7 +412,7 @@ describe("decoding", () => {
   });
 
   it("decodes MandateRevoked, including the incident-review figure", () => {
-    const [event] = hold8EventsFromLogs([mandateRevokedLog(20n, 0)]);
+    const [event] = fiduciaEventsFromLogs([mandateRevokedLog(20n, 0)]);
     if (event?.name !== "MandateRevoked") throw new Error("wrong event");
     expect(event.merchant).toBe(MERCHANT);
     expect(event.agent).toBe(AGENT);
@@ -420,7 +420,7 @@ describe("decoding", () => {
   });
 
   it("orders events by block then log index", () => {
-    const events = hold8EventsFromLogs([
+    const events = fiduciaEventsFromLogs([
       mandateRevokedLog(20n, 1),
       holdAuthorizedLog(20n, 0, 1n),
       holdAuthorizedLog(5n, 9, 2n),
@@ -432,14 +432,14 @@ describe("decoding", () => {
     ]);
   });
 
-  it("drops logs that are not Hold8 events instead of throwing", () => {
+  it("drops logs that are not Fiducia events instead of throwing", () => {
     const foreign = log({
       topics: ["0x1111111111111111111111111111111111111111111111111111111111111111"],
       data: "0x",
       blockNumber: 1n,
       logIndex: 0,
     });
-    expect(hold8EventsFromLogs([foreign, holdAuthorizedLog(2n, 0, 1n)])).toHaveLength(1);
+    expect(fiduciaEventsFromLogs([foreign, holdAuthorizedLog(2n, 0, 1n)])).toHaveLength(1);
   });
 
   it("filters by event name when asked", async () => {

@@ -16,7 +16,7 @@ import {AEVUM_CHAIN_ID} from "./chain.js";
  * ## Precedence, which callers should respect in this order
  *
  * 1. An explicit address passed by the caller.
- * 2. `NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS` / `HOLD8_VAULT` from the environment.
+ * 2. `NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS` / `FIDUCIA_VAULT` from the environment.
  * 3. `contracts/deployments/44005.json`, which the deploy script writes from
  *    values it read back off the chain. **This file is the authority.**
  * 4. This constant.
@@ -95,7 +95,7 @@ export class InvalidVaultAddressError extends Error {
   constructor(value: string) {
     super(
       `"${value}" is not a 20-byte address. Check NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS ` +
-        `or HOLD8_VAULT; leave it unset to use the known deployment for this chain.`,
+        `or FIDUCIA_VAULT; leave it unset to use the known deployment for this chain.`,
     );
     this.name = "InvalidVaultAddressError";
     this.value = value;

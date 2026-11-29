@@ -2,7 +2,7 @@
 
 import {
   erc20Abi,
-  hold8Abi,
+  fiduciaAbi,
   MAX_HOLD_DURATION,
   readHold,
   readHolds,
@@ -34,7 +34,7 @@ import {publicClient, requireVaultAddress, TOKEN_ADDRESS, VAULT_ADDRESS} from ".
  *   makes `/holds` render real on-chain data for a reviewer with no extension
  *   installed, which is the single highest-value property of this app.
  *
- * Polling, not subscriptions: Aevum publishes no WebSocket. `useHold8Activity`
+ * Polling, not subscriptions: Aevum publishes no WebSocket. `useFiduciaActivity`
  * additionally invalidates these queries the moment a vault event lands, so the
  * interval is a floor rather than the only refresh path.
  */
@@ -44,7 +44,7 @@ const POLL_MS = 8_000;
 
 /** Namespaced so an invalidation from the activity feed cannot miss a key. */
 const keys = {
-  all: ["hold8", VAULT_ADDRESS] as const,
+  all: ["fiducia", VAULT_ADDRESS] as const,
   overview: () => [...keys.all, "overview"] as const,
   holds: () => [...keys.all, "holds"] as const,
   hold: (id: bigint | null) => [...keys.all, "hold", id === null ? null : id.toString()] as const,
@@ -54,7 +54,7 @@ const keys = {
 };
 
 /** Invalidate everything vault-shaped. Used by the live event feed. */
-export const HOLD8_QUERY_ROOT = keys.all;
+export const FIDUCIA_QUERY_ROOT = keys.all;
 
 export type VaultOverview = {
   stats: Stats;
@@ -79,8 +79,8 @@ export function useVaultOverview(): UseQueryResult<VaultOverview> {
         readStats(client, vault),
         readSolvency(client, vault),
         readNextHoldId(client, vault),
-        client.readContract({address: vault, abi: hold8Abi, functionName: "maxHoldDuration"}),
-        client.readContract({address: vault, abi: hold8Abi, functionName: "token"}),
+        client.readContract({address: vault, abi: fiduciaAbi, functionName: "maxHoldDuration"}),
+        client.readContract({address: vault, abi: fiduciaAbi, functionName: "token"}),
         client.getBlockNumber(),
       ]);
       return {stats, solvency, nextHoldId, maxHoldDuration, token, blockNumber};

@@ -253,7 +253,7 @@ jobs:
         with:
           header: vercel-preview
           message: |
-            ### Hold8 preview
+            ### Fiducia preview
 
             | | |
             | --- | --- |

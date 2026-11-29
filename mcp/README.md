@@ -1,11 +1,11 @@
-# `@aevum/mcp` — a Model Context Protocol server for Hold8
+# `@aevum/mcp` — a Model Context Protocol server for Fiducia
 
-Exposes the deployed **Hold8** payment-hold contract (`PreAuthVault`) on the
+Exposes the deployed **Fiducia** payment-hold contract (`PreAuthVault`) on the
 **Aevum testnet** — the official testnet of [QDay.io](https://qday.io) — to any
 MCP client. Read-only by default, unsigned by default, MIT licensed, stdio
 transport.
 
-Hold8 is the card-rail primitive stablecoins lack: a payer authorizes an
+Fiducia is the card-rail primitive stablecoins lack: a payer authorizes an
 escrowed hold under a mandatory expiry, the merchant captures part or all of it,
 and everything un-captured returns to the payer on void, on the capture that
 closes the hold, or on reclaim after expiry. A merchant can delegate capture to
@@ -29,18 +29,18 @@ pnpm install
 pnpm build:mcp          # builds @aevum/sdk, then this package
 ```
 
-The repository ships an `.mcp.json` at its root with **no** `HOLD8_PRIVATE_KEY`,
+The repository ships an `.mcp.json` at its root with **no** `FIDUCIA_PRIVATE_KEY`,
 so cloning the repo and running the two commands above gets you the read-only
 tools immediately:
 
 ```json
 {
   "mcpServers": {
-    "aevum-hold8": {
+    "aevum-fiducia": {
       "command": "node",
       "args": ["mcp/dist/index.js"],
       "env": {
-        "HOLD8_RPC_URL": "https://rpc-test.qday.info"
+        "FIDUCIA_RPC_URL": "https://rpc-test.qday.info"
       }
     }
   }
@@ -52,7 +52,7 @@ For a client configured outside this repository, use an absolute path:
 ```json
 {
   "mcpServers": {
-    "aevum-hold8": {
+    "aevum-fiducia": {
       "command": "node",
       "args": ["/absolute/path/to/Aevum-Builder-Challenge-1/mcp/dist/index.js"]
     }
@@ -68,10 +68,10 @@ worth knowing is a view, and views on Aevum are free and signature-less.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `HOLD8_VAULT` | `contracts/deployments/44005.json`, else the deployment `@aevum/sdk` records | Which vault to read. `hold8_health` reports which source won. |
-| `HOLD8_RPC_URL` | `https://rpc-test.qday.info` | JSON-RPC endpoint. |
-| `HOLD8_EXPLORER_URL` | `https://explorer-test.qday.info` | Base URL for the explorer links in every response. |
-| `HOLD8_PRIVATE_KEY` | unset | **Opt-in** autonomous signing. See [Signing modes](#signing-modes). |
+| `FIDUCIA_VAULT` | `contracts/deployments/44005.json`, else the deployment `@aevum/sdk` records | Which vault to read. `fiducia_health` reports which source won. |
+| `FIDUCIA_RPC_URL` | `https://rpc-test.qday.info` | JSON-RPC endpoint. |
+| `FIDUCIA_EXPLORER_URL` | `https://explorer-test.qday.info` | Base URL for the explorer links in every response. |
+| `FIDUCIA_PRIVATE_KEY` | unset | **Opt-in** autonomous signing. See [Signing modes](#signing-modes). |
 
 ## Tools
 
@@ -82,23 +82,23 @@ Fourteen tools. Twelve of them change nothing and are marked
 
 | Tool | What you get |
 |---|---|
-| `hold8_health` | **Start here.** Live chain id, head block, vault address and whether it has code, the escrowed token and whether it really reports 6 decimals, the 30-day maximum hold duration, how many holds exist, solvency, and this server's signing status. |
-| `hold8_hold` | One hold by id: payer, merchant, state, authorized, captured, still capturable, expiry, whether it has passed. |
-| `hold8_holds` | Holds filtered by payer, merchant, or both, with paging. |
-| `hold8_mandate` | A merchant→agent mandate: per-capture cap, cumulative cap, spent, expiry, revoked, and live headroom. |
-| `hold8_stats` | The vault's own activity counters, so activity is verifiable without indexing logs. |
-| `hold8_solvency` | tUSD8 balance against what the vault owes. `healthy` must be true in every block. |
-| `hold8_quote_capture` | **Simulates a capture and names the rule that would refuse it.** See below. |
+| `fiducia_health` | **Start here.** Live chain id, head block, vault address and whether it has code, the escrowed token and whether it really reports 6 decimals, the 30-day maximum hold duration, how many holds exist, solvency, and this server's signing status. |
+| `fiducia_hold` | One hold by id: payer, merchant, state, authorized, captured, still capturable, expiry, whether it has passed. |
+| `fiducia_holds` | Holds filtered by payer, merchant, or both, with paging. |
+| `fiducia_mandate` | A merchant→agent mandate: per-capture cap, cumulative cap, spent, expiry, revoked, and live headroom. |
+| `fiducia_stats` | The vault's own activity counters, so activity is verifiable without indexing logs. |
+| `fiducia_solvency` | tUSD8 balance against what the vault owes. `healthy` must be true in every block. |
+| `fiducia_quote_capture` | **Simulates a capture and names the rule that would refuse it.** See below. |
 
 ### Building transactions — unsigned, for your own wallet
 
 | Tool | Encodes |
 |---|---|
-| `hold8_build_authorize` | `authorize(merchant, amount, expiry)` — plus the payer's measured tUSD8 balance and allowance, so you can see whether the ERC-20 approve is still needed. |
-| `hold8_build_capture` | `capture(id, amount)` |
-| `hold8_build_void` | `void(id)` |
-| `hold8_build_grant_mandate` | `grantMandate(agent, perCaptureCap, totalCap, expiry)` |
-| `hold8_build_revoke_mandate` | `revokeMandate(agent)` |
+| `fiducia_build_authorize` | `authorize(merchant, amount, expiry)` — plus the payer's measured tUSD8 balance and allowance, so you can see whether the ERC-20 approve is still needed. |
+| `fiducia_build_capture` | `capture(id, amount)` |
+| `fiducia_build_void` | `void(id)` |
+| `fiducia_build_grant_mandate` | `grantMandate(agent, perCaptureCap, totalCap, expiry)` |
+| `fiducia_build_revoke_mandate` | `revokeMandate(agent)` |
 
 Each returns an unsigned EIP-1559 transaction — exactly
 `{to, data, value, chainId, gas}` — alongside the sender it was estimated for,
@@ -114,17 +114,17 @@ SDK's ABI-drift test, pins them to the deployed contract.
 
 | Tool | What it does |
 |---|---|
-| `hold8_submit` | `eth_sendRawTransaction` for bytes **you** signed. Returns `{hash, explorer}`. This server never sees your key on this path. |
-| `hold8_sign_and_submit` | Signs with this server's own key and broadcasts. Refuses unless `HOLD8_PRIVATE_KEY` was set. |
+| `fiducia_submit` | `eth_sendRawTransaction` for bytes **you** signed. Returns `{hash, explorer}`. This server never sees your key on this path. |
+| `fiducia_sign_and_submit` | Signs with this server's own key and broadcasts. Refuses unless `FIDUCIA_PRIVATE_KEY` was set. |
 
-### `hold8_quote_capture` is the one worth knowing about
+### `fiducia_quote_capture` is the one worth knowing about
 
 The vault has a 22-error revert matrix with a deliberate check order, and an
 agent that cannot see it has to spend gas to discover that a hold already
 closed, that a mandate was revoked, or that a cap is exhausted.
-`hold8_quote_capture` runs the call as `eth_call`, decodes the **custom error
+`fiducia_quote_capture` runs the call as `eth_call`, decodes the **custom error
 name**, and turns it into the same plain-language sentence the frontend shows a
-human — because both go through `describeHold8Revert` in `@aevum/sdk`.
+human — because both go through `describeFiduciaRevert` in `@aevum/sdk`.
 
 Against the live vault, hold 7 is `Active` but its agent's mandate was revoked:
 
@@ -186,16 +186,16 @@ Hold ids and unix timestamps are not money, so they accept `1` or `"1"`.
 ## Signing modes
 
 **Off, by default.** The build tools return unsigned transactions, and the
-authority to move money stays with whoever holds the key. `hold8_health` and
-`hold8_stats` both echo the mode, so an agent can read its own authority instead
+authority to move money stays with whoever holds the key. `fiducia_health` and
+`fiducia_stats` both echo the mode, so an agent can read its own authority instead
 of guessing:
 
 ```
 "signing": "off (default): build tools return unsigned transactions"
 ```
 
-**On, if you opt in.** Set `HOLD8_PRIVATE_KEY` to a funded Aevum **testnet** key
-and `hold8_sign_and_submit` starts working:
+**On, if you opt in.** Set `FIDUCIA_PRIVATE_KEY` to a funded Aevum **testnet** key
+and `fiducia_sign_and_submit` starts working:
 
 ```
 "signing": "on for 0x… (testnet only)"
@@ -204,7 +204,7 @@ and `hold8_sign_and_submit` starts working:
 Five controls apply when it is on, and they are the point of the design:
 
 1. **The key leaves the environment.** It is read once and
-   `delete process.env.HOLD8_PRIVATE_KEY` runs immediately, so nothing this
+   `delete process.env.FIDUCIA_PRIVATE_KEY` runs immediately, so nothing this
    process spawns inherits it.
 2. **It lives in a closure.** No object a tool handler can reach holds it, so no
    tool response can serialise it even by accident.
@@ -218,7 +218,7 @@ Five controls apply when it is on, and they are the point of the design:
    "signing": "off (hard-disabled by the chain-id guard): the RPC at … reports chain 1,
     not Aevum testnet 44005. …"
    ```
-   `hold8_health` applies the same guard from the chain id it already read, so a
+   `fiducia_health` applies the same guard from the chain id it already read, so a
    wrong-chain RPC switches the signer off on the first tool an agent calls
    rather than at the first signature.
 5. **The signer is bounded to the vault.** It refuses any transaction not
@@ -231,7 +231,7 @@ Never point this at a mainnet key. There is no mainnet deployment to point it at
 
 ## Worked example: read the live vault, no key needed
 
-Ask your MCP client to run `hold8_health`, then `hold8_hold` for id 1. Or drive
+Ask your MCP client to run `fiducia_health`, then `fiducia_hold` for id 1. Or drive
 it over stdio directly — this is the whole session, with nothing configured:
 
 ```bash
@@ -244,10 +244,10 @@ stdin/stdout):
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"0"}}}
-{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"hold8_health","arguments":{}}}
+{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"fiducia_health","arguments":{}}}
 ```
 
-The `hold8_health` payload, measured against the live vault at block 4,265,600:
+The `fiducia_health` payload, measured against the live vault at block 4,265,600:
 
 ```json
 {
@@ -277,7 +277,7 @@ The `hold8_health` payload, measured against the live vault at block 4,265,600:
 ```
 
 That is a snapshot. The seeded vault is still being captured against, so
-`headBlock`, `solvency` and the `hold8_stats` counters will all have moved by
+`headBlock`, `solvency` and the `fiducia_stats` counters will all have moved by
 the time you run it; `chainId`, `decimals`, `maxHoldDuration` and `healthy` will
 not.
 
@@ -290,16 +290,16 @@ never change again; the `Active` four accumulate captures as the demo runs.
 A useful first tour, all read-only:
 
 ```
-hold8_health
-hold8_hold            {"id": 1}
-hold8_holds           {"merchant": "0xd1E3Aa808bEf97d516f35e239f42a3be96648893"}
-hold8_mandate         {"merchant": "0xd1E3Aa808bEf97d516f35e239f42a3be96648893",
+fiducia_health
+fiducia_hold            {"id": 1}
+fiducia_holds           {"merchant": "0xd1E3Aa808bEf97d516f35e239f42a3be96648893"}
+fiducia_mandate         {"merchant": "0xd1E3Aa808bEf97d516f35e239f42a3be96648893",
                        "agent":    "0x8FE3f80AD74BB952DfD808e79C6b8227a1b4e67A"}
-hold8_quote_capture   {"id": 2, "amount": "550000"}
-hold8_quote_capture   {"id": 7, "amount": "100000",
+fiducia_quote_capture   {"id": 2, "amount": "550000"}
+fiducia_quote_capture   {"id": 7, "amount": "100000",
                        "caller": "0x737A743516260253E072d6708D3E0ab4834d677C"}
-hold8_stats
-hold8_solvency
+fiducia_stats
+fiducia_solvency
 ```
 
 The last quote is the interesting one: the hold is live and the amount is within
@@ -319,7 +319,7 @@ has to be able to tell failure from success without parsing prose:
 }
 ```
 
-Decoded vault reverts go through `humanizeTxError` / `describeHold8Revert` from
+Decoded vault reverts go through `humanizeTxError` / `describeFiduciaRevert` from
 `@aevum/sdk`, the same functions the web app uses, so an agent and a human are
 told the same thing in the same words. Raw hex never reaches the output: a long
 hex run in a node message is elided to `0x…`.
