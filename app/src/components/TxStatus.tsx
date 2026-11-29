@@ -6,6 +6,7 @@ import {useState} from "react";
 import {blockLink, txLink} from "@/lib/contracts";
 import type {TxFlow, TxPhase} from "@/lib/useTxFlow";
 
+import {ConfirmMark} from "./motion";
 import {Note, Pill, type PillTone} from "./ui";
 
 /**
@@ -79,9 +80,17 @@ export function TxStatus({flow, className = ""}: {flow: TxFlow; className?: stri
       role="status"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Pill tone={phase.tone} dot pulse={phase.pulse}>
-          {phase.label}
-        </Pill>
+        {/* The drawn mark is reserved for `confirmed` and nothing else.
+            Showing it for "submitted" would be the UI telling a comfortable
+            lie — the chain has not agreed yet, and a payments screen that
+            celebrates early is worse than one that never celebrates. */}
+        {flow.phase === "confirmed" ? (
+          <ConfirmMark label={phase.label} className="text-sm font-medium" />
+        ) : (
+          <Pill tone={phase.tone} dot pulse={phase.pulse}>
+            {phase.label}
+          </Pill>
+        )}
         {flow.phase === "confirmed" || flow.phase === "failed" || flow.phase === "unconfirmed" ? (
           <button
             type="button"

@@ -102,4 +102,161 @@
   pre {
     max-width: 100%;
   }
+
+  /* ----------------------------------------------------------------
+     Motion.
+
+     One rule governs everything below: motion here exists to tell a
+     reader *what changed*, never to decorate. A capture landing in the
+     feed, a balance moving, a hold settling — those are events worth
+     an eye-catch. Nothing else animates.
+
+     Every effect is a transition or a keyframe on a composited
+     property (transform, opacity) so it costs no layout, and every one
+     is switched off wholesale under `prefers-reduced-motion`. A tool
+     that moves money has no business ignoring that preference.
+     ---------------------------------------------------------------- */
+
+  :root {
+    --motion-fast: 140ms;
+    --motion-base: 260ms;
+    --motion-slow: 520ms;
+    /* A gentle overshoot for a state landing — a confirmation should feel
+       like it settled, not like it snapped. */
+    --ease-settle: cubic-bezier(0.22, 1.2, 0.36, 1);
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --motion-fast: 0ms;
+      --motion-base: 0ms;
+      --motion-slow: 0ms;
+    }
+
+    /* Belt and braces: zeroing the tokens handles everything that uses
+       them, and this catches anything that does not — including a
+       future addition by someone who forgot. */
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /* A row entering a list it was not in a moment ago. Used by the activity
+     feed, where a new event means something actually happened on chain. */
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.375rem);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  /* A brief wash of brand colour, so a new row is noticeable once and then
+     stops competing with the rest of the list. */
+  @keyframes land {
+    0% {
+      background-color: var(--color-brand-soft);
+    }
+    100% {
+      background-color: transparent;
+    }
+  }
+
+  /* A confirmation mark drawing itself. The overshoot is the point: it reads
+     as settling rather than appearing. */
+  @keyframes settle-in {
+    0% {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @keyframes draw-check {
+    from {
+      stroke-dashoffset: 24;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  /* The pointer-tracked highlight on a card.
+
+     Both layers are overlays rather than backdrops. A card in this app has an
+     opaque `bg-surface-raised`, so a gradient painted behind it would be
+     invisible — the light has to fall *on* the card, which is also what a
+     spotlight physically does. `pointer-events: none` keeps every link and
+     button underneath reachable.
+
+     The three custom properties are written by one listener on the list, not
+     by each card, so twenty cards cost one listener and no re-renders. */
+  .spotlight {
+    position: relative;
+  }
+
+  .spotlight::before,
+  .spotlight::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: var(--spot-o, 0);
+    transition: opacity var(--motion-base) var(--ease-out);
+  }
+
+  /* The fill. Kept faint: this is a dense list of money, and a wash strong
+     enough to notice on its own would be strong enough to fight the text. */
+  .spotlight::before {
+    z-index: 1;
+    background: radial-gradient(
+      16rem circle at var(--spot-x, 50%) var(--spot-y, 50%),
+      color-mix(in oklab, var(--color-brand) 12%, transparent),
+      transparent 60%
+    );
+  }
+
+  /* The edge catch — a lit border, masked to the 1px ring so the gradient
+     shows only where the border is. Tighter radius than the fill, so the edge
+     reads as lit from the pointer's direction rather than glowing uniformly. */
+  .spotlight::after {
+    z-index: 2;
+    padding: 1px;
+    background: radial-gradient(
+      11rem circle at var(--spot-x, 50%) var(--spot-y, 50%),
+      var(--color-brand),
+      transparent 68%
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+
+  /* A coarse pointer has no hover position to track, and a reduced-motion
+     reader did not ask for a light that follows them. Both get the card
+     without the effect rather than a degraded version of it. */
+  @media (pointer: coarse), (prefers-reduced-motion: reduce) {
+    .spotlight::before,
+    .spotlight::after {
+      display: none;
+    }
+  }
 }
