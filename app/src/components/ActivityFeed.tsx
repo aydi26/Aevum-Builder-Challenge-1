@@ -120,8 +120,14 @@ export function ActivityFeed({
            show. `StaggerList` keys on the log's identity so only genuinely new
            rows get the highlight — an index would mark every row as new the
            moment one is prepended. */
+        /* The arbitrary variant restores the `first:pt-0` the old `<li>`
+           carried. The row's padding now lives on an inner element, so the
+           tight top edge under the heading has to be reached through
+           `StaggerList`'s structure — which the fix above deliberately made
+           stable, so this selector cannot silently stop matching. */
         <StaggerList
-          className="divide-y divide-line"
+          as="ol"
+          className="divide-y divide-line [&>li:first-child>div>div]:pt-0"
           items={events}
           itemKey={(event) => `${event.transactionHash}:${event.logIndex}`}
         >
