@@ -97,7 +97,7 @@ export const erc20Abi = [
   //   transferWithAuthorization e3ee160e  (EIP-3009)
   //   receiveWithAuthorization  ef55bec6  (EIP-3009)
   //   cancelAuthorization       5a049a70  (EIP-3009)
-  // These are declared but not used yet: Hold8's `authorize` takes the normal
+  // These are declared but not used yet: Fiducia's `authorize` takes the normal
   // approve + transferFrom path. They live here so a later gasless-authorize
   // change is an app change rather than an SDK release. `nonces`,
   // `DOMAIN_SEPARATOR` and `authorizationState` come along because the two

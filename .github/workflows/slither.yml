@@ -86,7 +86,7 @@ jobs:
           pip install --disable-pip-version-check -r .github/requirements-slither.txt
           slither --version
 
-      # Hold8 does not exist yet. Until it does there is nothing to analyse, so
+      # Fiducia does not exist yet. Until it does there is nothing to analyse, so
       # skip cleanly rather than leaving a permanently red workflow.
       - name: Count Solidity sources
         id: sources
@@ -107,7 +107,7 @@ jobs:
 
       # Advisory while the contract is still being written: `--fail-on none`
       # plus continue-on-error. A findings list is input to review, not a merge
-      # gate. Promote to `--fail-on high` once Hold8 is feature-complete.
+      # gate. Promote to `--fail-on high` once Fiducia is feature-complete.
       #
       # `.` is the target, not contracts/src: the Foundry root *is* the
       # repository root, so pointing Slither at the source directory bypasses
@@ -165,7 +165,7 @@ jobs:
               echo "Outcome: \`$SLITHER_OUTCOME\`. Advisory only (\`--fail-on none\`);"
               echo 'findings are also published to **Security -> Code scanning**'
               echo 'under the `slither` category. Promote to a merge gate'
-              echo '(`--fail-on high`) once Hold8 is feature-complete.'
+              echo '(`--fail-on high`) once Fiducia is feature-complete.'
               echo
               if [ -s "$RUNNER_TEMP/slither.md" ]; then
                 cat "$RUNNER_TEMP/slither.md"

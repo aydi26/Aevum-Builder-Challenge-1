@@ -113,7 +113,7 @@ export function requireVaultAddress(): Address {
  *
  * `eth_getLogs` on Aevum caps a query at 1000 blocks and answers an unbounded
  * query with an empty array rather than an error, so every scan in this app
- * needs a real lower bound. See `useHold8Activity`.
+ * needs a real lower bound. See `useFiduciaActivity`.
  *
  * Same precedence as the address: the registry is the authority, the SDK's
  * constant is the fallback. Zero only if neither is readable, which would make

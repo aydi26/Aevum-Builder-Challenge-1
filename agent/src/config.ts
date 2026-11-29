@@ -182,7 +182,7 @@ export function resolveVault(flag: string | undefined): Resolved<Address> {
     if (!isAddress(flag.trim())) throw new ConfigError(`"${flag}" is not a valid vault address.`);
     return {value: getAddress(flag.trim()), via: "flag", source: "command line"};
   }
-  const fromEnv = envAddress(["HOLD8_VAULT", "PREAUTH_VAULT_ADDRESS", "NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS"]);
+  const fromEnv = envAddress(["FIDUCIA_VAULT", "PREAUTH_VAULT_ADDRESS", "NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS"]);
   if (fromEnv) return {value: fromEnv.value, via: "env", source: fromEnv.name};
   const registry = readDeploymentRegistry();
   if (registry) {
@@ -191,7 +191,7 @@ export function resolveVault(flag: string | undefined): Resolved<Address> {
   const known = resolveVaultAddress();
   if (known === undefined) {
     throw new ConfigError(
-      `No vault is known for chain ${AEVUM_CHAIN_ID}. Set HOLD8_VAULT or pass --vault=0x…`,
+      `No vault is known for chain ${AEVUM_CHAIN_ID}. Set FIDUCIA_VAULT or pass --vault=0x…`,
     );
   }
   return {value: known, via: "built-in", source: "@aevum/sdk PREAUTH_VAULT"};
@@ -207,7 +207,7 @@ export function resolveRpcUrl(flag?: string): Resolved<string> {
 
 /** First block worth scanning for logs. */
 export function resolveDeployBlock(): bigint {
-  const raw = process.env.HOLD8_DEPLOY_BLOCK;
+  const raw = process.env.FIDUCIA_DEPLOY_BLOCK;
   if (raw !== undefined && /^\d+$/.test(raw.trim())) return BigInt(raw.trim());
   return readDeploymentRegistry()?.deployBlock ?? FALLBACK_DEPLOY_BLOCK;
 }

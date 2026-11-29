@@ -25,9 +25,9 @@ pnpm add @aevum/sdk viem
 | `explorer.tx/address/block/token` | Explorer links, which the challenge judges on directly. |
 | `humanizeTxError()` | Turns any viem/RPC error — including every `PreAuthVault` custom error, with its arguments — into one plain sentence a first-time user can act on. |
 
-### Hold8 — authorize / capture / void for tUSD8
+### Fiducia — authorize / capture / void for tUSD8
 
-`Hold8` is the card-rail primitive stablecoins lack: a payer escrows a hold with
+`Fiducia` is the card-rail primitive stablecoins lack: a payer escrows a hold with
 a mandatory expiry, the merchant captures part or all of it, and everything
 un-captured returns to the payer on void, close or expiry. On top sits a scoped
 agent mandate (per-capture cap, cumulative cap, hard expiry, instant
@@ -35,7 +35,7 @@ revocation).
 
 | Export | Why you want it |
 |---|---|
-| `hold8Abi` | The full `PreAuthVault` ABI as typed TypeScript — **including every custom error**, which is what lets `humanizeTxError` name a revert instead of showing hex. Not a JSON import, so you need no `resolveJsonModule` and no bundler that handles JSON. |
+| `fiduciaAbi` | The full `PreAuthVault` ABI as typed TypeScript — **including every custom error**, which is what lets `humanizeTxError` name a revert instead of showing hex. Not a JSON import, so you need no `resolveJsonModule` and no bundler that handles JSON. |
 | `HoldState`, `holdStateLabel()` | The lifecycle enum, in the contract's numeric order, with a human label. |
 | `Hold`, `Mandate`, `Stats`, `Solvency` | Decoded structs. Every amount and timestamp is a `bigint`. |
 | `readHold`, `readHolds`, `readMandate`, `readRemaining`, `readMandateHeadroom`, `readStats`, `readSolvency`, `readNextHoldId`, `readVaultToken` | Typed reads that return decoded structs, not raw tuples. |
@@ -43,7 +43,7 @@ revocation).
 | `isActive`, `isTerminal`, `isExpired`, `capturableAmount` | The cheap derived facts. |
 | `encodeAuthorize` … `encodeRevokeMandate` | `{to, data}` for every mutation, so you can sign with any wallet, batch in a Safe, or send from a keeper. |
 | `MAX_HOLD_DURATION`, `expiryFromNow()`, `assertValidExpiry()`, `formatExpiry()` | Expiry arithmetic with the vault's bounds checked **before** you spend gas. |
-| `fetchHold8Logs`, `watchHold8Events`, `hold8EventsFromReceipt` | Event reading that respects the RPC's 1000-block range cap. See [Events](#events-there-is-no-websocket). |
+| `fetchFiduciaLogs`, `watchFiduciaEvents`, `fiduciaEventsFromReceipt` | Event reading that respects the RPC's 1000-block range cap. See [Events](#events-there-is-no-websocket). |
 
 ## Read-only: no wallet, no private key
 
@@ -98,7 +98,7 @@ import {
   encodeVoid,
   erc20Abi,
   expiryFromNow,
-  hold8EventsFromReceipt,
+  fiduciaEventsFromReceipt,
   humanizeTxError,
   labelTusd8,
   explorer,
@@ -142,7 +142,7 @@ try {
 
   // Read the new id out of the receipt rather than guessing from nextHoldId(),
   // which another payer may have moved in the meantime.
-  const authorized = hold8EventsFromReceipt(opened).find((e) => e.name === "HoldAuthorized");
+  const authorized = fiduciaEventsFromReceipt(opened).find((e) => e.name === "HoldAuthorized");
   if (!authorized) throw new Error("no HoldAuthorized in the receipt");
   const id = authorized.id;
   console.log(`hold #${id} for ${labelTusd8(authorized.amount)}`);
@@ -150,7 +150,7 @@ try {
   // ── 2. Capture 140.00 and hand the remaining 60.00 back, in one tx ───────
   // Merchant only: a mandated agent calling this reverts AgentMayNotClose.
   const captured = await send(merchant, encodeCaptureAndClose(vault, {id, amount: tusd8("140")}));
-  for (const event of hold8EventsFromReceipt(captured)) {
+  for (const event of fiduciaEventsFromReceipt(captured)) {
     // HoldCaptured(140.00) then RemainderReleased(60.00) — the payer is whole
     // again immediately, with no second transaction and no waiting for expiry.
     console.log(event.name, "amount" in event ? labelTusd8(event.amount) : "");
@@ -232,11 +232,11 @@ against the node:
 2. **An unbounded query lies.** `eth_getLogs` with no `fromBlock`/`toBlock`
    returns `{"result":[]}` with *no error* — it silently means `latest..latest`.
    An empty array that actually means "you asked wrong" is the worst possible
-   failure mode for an indexer, so `fetchHold8Logs` throws
-   `Hold8BlockRangeError` rather than pass such a call through.
+   failure mode for an indexer, so `fetchFiduciaLogs` throws
+   `FiduciaBlockRangeError` rather than pass such a call through.
 
 Server-side **filters do work**, though: `eth_newFilter` and
-`eth_getFilterChanges` are both functional. So `watchHold8Events` uses a filter
+`eth_getFilterChanges` are both functional. So `watchFiduciaEvents` uses a filter
 for the live tail and chunked `eth_getLogs` for backfill and recovery. Erigon
 filters are per-node and expire when idle, so a filter id *will* eventually be
 dropped; when that happens the watcher catches up with `eth_getLogs` from its
@@ -244,10 +244,10 @@ cursor and reinstalls the filter. A node with no filter support at all falls bac
 to polling permanently.
 
 ```ts
-import {fetchHold8Logs, watchHold8Events} from "@aevum/sdk";
+import {fetchFiduciaLogs, watchFiduciaEvents} from "@aevum/sdk";
 
 // Bounded backfill. Both bounds are mandatory; persist `nextFromBlock`.
-const {events, nextFromBlock, requests} = await fetchHold8Logs(pub, {
+const {events, nextFromBlock, requests} = await fetchFiduciaLogs(pub, {
   address: vault,
   fromBlock: deploymentBlock,
   toBlock: await pub.getBlockNumber(),
@@ -258,7 +258,7 @@ const {events, nextFromBlock, requests} = await fetchHold8Logs(pub, {
 console.log(`${events.length} events in ${requests} requests`);
 
 // Live tail with a stop handle.
-const sub = watchHold8Events(pub, {
+const sub = watchFiduciaEvents(pub, {
   address: vault,
   fromBlock: nextFromBlock,               // omit to start at the head
   onEvents: (batch) => {
@@ -284,16 +284,16 @@ const sub = watchHold8Events(pub, {
 sub.stop();
 ```
 
-There are **three release paths and one event each**, which `HOLD8_RELEASE_EVENT_NAMES`
+There are **three release paths and one event each**, which `FIDUCIA_RELEASE_EVENT_NAMES`
 spells out: `void` emits `HoldVoided`, `reclaim` emits `HoldReclaimed`, and
 `captureAndClose`'s refund emits `RemainderReleased` — deliberately not
 `HoldVoided`, because that hold ends in `Captured` and reusing the event would
 make a log count of voids disagree with `stats().holdsVoided`. Decode all three
 or your "returned to payer" total will come out short.
 
-`fetchHold8LogsInBlock(pub, {address, blockHash})` queries by block hash, which
+`fetchFiduciaLogsInBlock(pub, {address, blockHash})` queries by block hash, which
 bypasses the range cap entirely — handy when you already hold a receipt's
-`blockHash`. `hold8EventsFromReceipt(receipt)` decodes your own transaction's
+`blockHash`. `fiduciaEventsFromReceipt(receipt)` decodes your own transaction's
 logs with no RPC call at all.
 
 ## Plain-language errors
@@ -314,13 +314,13 @@ arguments where they help:
 | `SafeERC20FailedOperation(token)` | "The tUSD8 transfer was rejected." + the missing-approval hint |
 | `AmountTooLarge(1e30)` | "That amount is too large for the vault to record." + "tUSD8 has 6 decimals, not 18 — this is almost always a parseEther mistake." |
 
-This only works because `hold8Abi` carries the `error` entries: viem resolves a
+This only works because `fiduciaAbi` carries the `error` entries: viem resolves a
 custom error's *name* from the ABI, so an ABI without them degrades every revert
 into hex. If you trim the ABI, keep the errors.
 
 Each result carries a `code` for analytics (`capture_exceeds_remaining`,
 `mandate_cap_exceeded`, `hold_expired`, …) and the untouched `raw` string for a
-"details" disclosure. `describeHold8Revert(name, args)` exposes the same wording
+"details" disclosure. `describeFiduciaRevert(name, args)` exposes the same wording
 if you already hold a decoded revert, and `extractRevertDetail(err)` pulls a
 name and its arguments back out of a nested viem error.
 
@@ -347,7 +347,7 @@ name and its arguments back out of a nested viem error.
   implementation slot reads zero, and the address lives at slot
   `0x7050c9e0...`. It has live `permit` (EIP-2612) and EIP-3009 authorization
   transfers; `erc20Abi` declares them so a gasless flow needs no SDK release,
-  but nothing in Hold8 uses them yet — `authorize` takes the ordinary
+  but nothing in Fiducia uses them yet — `authorize` takes the ordinary
   approve + `transferFrom` path.
 - Faucet: 5 tQDAY / 24h at https://faucet.qday.info/en, plus `/faucet <address>`
   in the QDay Discord for 1 tQDAY + 5 tUSD8.
@@ -361,7 +361,7 @@ pnpm --filter @aevum/sdk typecheck    # src and tests
 pnpm --filter @aevum/sdk test         # vitest
 ```
 
-`hold8Abi` is generated from `contracts/out/PreAuthVault.sol/PreAuthVault.json`
+`fiduciaAbi` is generated from `contracts/out/PreAuthVault.sol/PreAuthVault.json`
 and committed as formatted TypeScript. `test/abi-drift.test.ts` diffs the two by
 canonical signature, so run `forge build` before `pnpm test` if you have touched
 the contract — the drift test skips when the artifact is missing, so a fresh

@@ -2,7 +2,7 @@
 pragma solidity 0.8.24;
 
 /// @title IPreAuthVault — authorize / capture / void for an ERC-20 stablecoin
-/// @author Aevum Builder Challenge #1 submission (Hold8)
+/// @author Aevum Builder Challenge #1 submission (Fiducia)
 /// @notice The card-rail primitive stablecoins lack, as a standalone interface.
 ///
 /// Every card payment is three operations, not one: an **authorization** reserves
@@ -17,7 +17,7 @@ pragma solidity 0.8.24;
 /// expiry plus a permissionless release so money can never be stranded.
 ///
 /// @dev Published as its own interface so other builders can integrate against
-///      Hold8, or ship a competing implementation, without importing the vault.
+///      Fiducia, or ship a competing implementation, without importing the vault.
 ///      MIT licensed. See docs/SPEC-PREAUTH.md for the full state machine.
 interface IPreAuthVault {
     /*//////////////////////////////////////////////////////////////

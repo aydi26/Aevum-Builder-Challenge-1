@@ -7,7 +7,7 @@ import {
   expiryFromNow,
   formatExpiry,
   holdStateLabel,
-  hold8EventsFromReceipt,
+  fiduciaEventsFromReceipt,
   humanizeTxError,
   labelTusd8,
   readSolvency,
@@ -118,7 +118,7 @@ async function main(): Promise<number> {
   const reader = createReader(rpc.value);
   const out = createRecorder();
 
-  out.lines(heading(`Hold8 — an expired hold unwinds to its payer${dryRun ? " (DRY RUN)" : ""}`));
+  out.lines(heading(`Fiducia — an expired hold unwinds to its payer${dryRun ? " (DRY RUN)" : ""}`));
   out.line();
 
   const chainId = await assertAevum(reader);
@@ -230,7 +230,7 @@ async function main(): Promise<number> {
   if (authorize.status !== "success") throw new Error(`authorize reverted. See ${authorize.explorer}.`);
 
   const receipt = await reader.getTransactionReceipt({hash: authorize.hash});
-  const opened = hold8EventsFromReceipt(receipt).find((e) => e.name === "HoldAuthorized");
+  const opened = fiduciaEventsFromReceipt(receipt).find((e) => e.name === "HoldAuthorized");
   if (opened === undefined) {
     throw new Error(`authorize succeeded but emitted no HoldAuthorized. See ${authorize.explorer}.`);
   }

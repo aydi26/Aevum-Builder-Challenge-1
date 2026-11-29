@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Something in Hold8 behaves incorrectly
+about: Something in Fiducia behaves incorrectly
 title: "bug: "
 labels: [bug]
 ---

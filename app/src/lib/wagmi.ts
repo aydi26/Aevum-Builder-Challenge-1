@@ -52,7 +52,7 @@ export const WALLETCONNECT_ENABLED = projectId !== "";
 
 const rpcUrl = process.env.NEXT_PUBLIC_AEVUM_RPC_URL ?? AEVUM_RPC_URL;
 
-const appName = "Hold8";
+const appName = "Fiducia";
 const appDescription = "Pre-authorization rails for stablecoin payments on Aevum";
 
 /**

@@ -9,13 +9,13 @@ import {
 import {describe, expect, it} from "vitest";
 import {ReceiptTimeoutError} from "../src/client.js";
 import {
-  describeHold8Revert,
+  describeFiduciaRevert,
   extractRevert,
   extractRevertDetail,
   humanizeTxError,
   type FriendlyError,
 } from "../src/errors.js";
-import {hold8Abi} from "../src/hold8.js";
+import {fiduciaAbi} from "../src/fiducia.js";
 import {AGENT, EXPIRY, MERCHANT, TX_HASH} from "./fixtures.js";
 
 /**
@@ -26,18 +26,18 @@ import {AGENT, EXPIRY, MERCHANT, TX_HASH} from "./fixtures.js";
  * chain: the committed ABI can encode the error, viem can decode it back out of
  * the hex, and `humanizeTxError` finds the name and arguments. A test that
  * string-matched would still pass with the error entries stripped out of
- * `hold8Abi` — which is the exact regression worth catching.
+ * `fiduciaAbi` — which is the exact regression worth catching.
  */
 function revert(data: Hex, functionName = "capture"): ContractFunctionRevertedError {
-  return new ContractFunctionRevertedError({abi: hold8Abi as unknown as Abi, data, functionName});
+  return new ContractFunctionRevertedError({abi: fiduciaAbi as unknown as Abi, data, functionName});
 }
 
 /** `abi: Abi` widens the generics so a name can come from a loop variable. */
 function encodeRevert(errorName: string, args: readonly unknown[]): Hex {
-  return encodeErrorResult({abi: hold8Abi as unknown as Abi, errorName, args});
+  return encodeErrorResult({abi: fiduciaAbi as unknown as Abi, errorName, args});
 }
 
-const ERROR_ITEMS = hold8Abi.filter((item) => item.type === "error");
+const ERROR_ITEMS = fiduciaAbi.filter((item) => item.type === "error");
 
 /** A plausible value per solidity type, so every error can actually be encoded. */
 function sampleArgs(inputs: readonly {readonly name: string; readonly type: string}[]): unknown[] {
@@ -89,27 +89,27 @@ describe("humanizeTxError uses the revert's arguments", () => {
   }> = [
     {
       label: "HoldExpired names the deadline",
-      data: encodeErrorResult({abi: hold8Abi, errorName: "HoldExpired", args: [3n, EXPIRY]}),
+      data: encodeErrorResult({abi: fiduciaAbi, errorName: "HoldExpired", args: [3n, EXPIRY]}),
       code: "hold_expired",
       title:
         "Hold #3 expired on 3 December 2025 at 14:02 UTC, so it can only be returned to the payer now.",
     },
     {
       label: "HoldNotYetExpired names the deadline",
-      data: encodeErrorResult({abi: hold8Abi, errorName: "HoldNotYetExpired", args: [9n, EXPIRY]}),
+      data: encodeErrorResult({abi: fiduciaAbi, errorName: "HoldNotYetExpired", args: [9n, EXPIRY]}),
       code: "hold_not_yet_expired",
       title: "Hold #9 doesn't expire until 3 December 2025 at 14:02 UTC.",
     },
     {
       label: "HoldNotActive names the state it is actually in",
-      data: encodeErrorResult({abi: hold8Abi, errorName: "HoldNotActive", args: [4n, 3]}),
+      data: encodeErrorResult({abi: fiduciaAbi, errorName: "HoldNotActive", args: [4n, 3]}),
       code: "hold_not_active",
       title: "Hold #4 was voided — the remaining funds already went back to the payer.",
     },
     {
       label: "CaptureExceedsRemaining quotes both amounts in tUSD8",
       data: encodeErrorResult({
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         errorName: "CaptureExceedsRemaining",
         args: [2n, 61_000_000n, 60_000_000n],
       }),
@@ -119,7 +119,7 @@ describe("humanizeTxError uses the revert's arguments", () => {
     {
       label: "ExceedsPerCaptureCap quotes the cap",
       data: encodeErrorResult({
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         errorName: "ExceedsPerCaptureCap",
         args: [75_000_000n, 60_000_000n],
       }),
@@ -129,7 +129,7 @@ describe("humanizeTxError uses the revert's arguments", () => {
     {
       label: "ExceedsTotalCap quotes the running total",
       data: encodeErrorResult({
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         errorName: "ExceedsTotalCap",
         args: [160_000_000n, 150_000_000n],
       }),
@@ -140,7 +140,7 @@ describe("humanizeTxError uses the revert's arguments", () => {
     {
       label: "MandateHasExpired names the agent and the date",
       data: encodeErrorResult({
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         errorName: "MandateHasExpired",
         args: [MERCHANT, AGENT, EXPIRY],
       }),
@@ -150,7 +150,7 @@ describe("humanizeTxError uses the revert's arguments", () => {
     {
       label: "MandateIsRevoked names the agent",
       data: encodeErrorResult({
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         errorName: "MandateIsRevoked",
         args: [MERCHANT, AGENT],
       }),
@@ -160,7 +160,7 @@ describe("humanizeTxError uses the revert's arguments", () => {
     {
       label: "NotAuthorizedToCapture names the caller",
       data: encodeErrorResult({
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         errorName: "NotAuthorizedToCapture",
         args: [5n, AGENT],
       }),
@@ -170,7 +170,7 @@ describe("humanizeTxError uses the revert's arguments", () => {
     },
     {
       label: "AgentMayNotClose explains that an agent is capture-only",
-      data: encodeErrorResult({abi: hold8Abi, errorName: "AgentMayNotClose", args: [5n, AGENT]}),
+      data: encodeErrorResult({abi: fiduciaAbi, errorName: "AgentMayNotClose", args: [5n, AGENT]}),
       code: "agent_may_not_close",
       title:
         "0x3333…3333 may capture hold #5, but only the merchant can close it and release the remainder.",
@@ -178,21 +178,21 @@ describe("humanizeTxError uses the revert's arguments", () => {
     },
     {
       label: "NotMerchant names the hold and the connected account",
-      data: encodeErrorResult({abi: hold8Abi, errorName: "NotMerchant", args: [6n, AGENT]}),
+      data: encodeErrorResult({abi: fiduciaAbi, errorName: "NotMerchant", args: [6n, AGENT]}),
       code: "not_merchant",
       title: "Only the merchant on hold #6 can do that.",
       hint: "You're connected as 0x3333…3333. Once the hold expires, anyone can reclaim it for the payer.",
     },
     {
       label: "NotPayer names the hold",
-      data: encodeErrorResult({abi: hold8Abi, errorName: "NotPayer", args: [6n, AGENT]}),
+      data: encodeErrorResult({abi: fiduciaAbi, errorName: "NotPayer", args: [6n, AGENT]}),
       code: "not_payer",
       title: "Only the payer who opened hold #6 can do that.",
     },
     {
       label: "ExpiryInPast names both clocks",
       data: encodeErrorResult({
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         errorName: "ExpiryInPast",
         args: [EXPIRY, EXPIRY + 60n],
       }),
@@ -203,7 +203,7 @@ describe("humanizeTxError uses the revert's arguments", () => {
     {
       label: "ExpiryTooFar names the latest acceptable expiry",
       data: encodeErrorResult({
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         errorName: "ExpiryTooFar",
         args: [EXPIRY + 86_400n, EXPIRY],
       }),
@@ -214,7 +214,7 @@ describe("humanizeTxError uses the revert's arguments", () => {
     {
       label: "InvalidMandateCaps quotes the caps that clashed",
       data: encodeErrorResult({
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         errorName: "InvalidMandateCaps",
         args: [200_000_000n, 150_000_000n],
       }),
@@ -225,7 +225,7 @@ describe("humanizeTxError uses the revert's arguments", () => {
     {
       label: "SafeERC20FailedOperation is the missing-approval case",
       data: encodeErrorResult({
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         errorName: "SafeERC20FailedOperation",
         args: [MERCHANT],
       }),
@@ -235,7 +235,7 @@ describe("humanizeTxError uses the revert's arguments", () => {
     {
       label: "AmountTooLarge blames the decimals",
       data: encodeErrorResult({
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         errorName: "AmountTooLarge",
         args: [10n ** 30n],
       }),
@@ -255,7 +255,7 @@ describe("humanizeTxError uses the revert's arguments", () => {
 
 describe("revert extraction", () => {
   it("pulls the name and the decoded arguments back out", () => {
-    const data = encodeErrorResult({abi: hold8Abi, errorName: "HoldExpired", args: [3n, EXPIRY]});
+    const data = encodeErrorResult({abi: fiduciaAbi, errorName: "HoldExpired", args: [3n, EXPIRY]});
     expect(extractRevert(revert(data))).toBe("HoldExpired");
     expect(extractRevertDetail(revert(data))).toEqual({
       name: "HoldExpired",
@@ -264,7 +264,7 @@ describe("revert extraction", () => {
   });
 
   it("walks down a wrapped error, the way viem nests them in practice", () => {
-    const data = encodeErrorResult({abi: hold8Abi, errorName: "ZeroAmount", args: []});
+    const data = encodeErrorResult({abi: fiduciaAbi, errorName: "ZeroAmount", args: []});
     const wrapped = new BaseError("Execution reverted.", {cause: revert(data)});
     expect(extractRevert(wrapped)).toBe("ZeroAmount");
     expect(humanizeTxError(wrapped).title).toBe("Enter an amount above zero.");
@@ -276,17 +276,17 @@ describe("revert extraction", () => {
   });
 });
 
-describe("describeHold8Revert", () => {
+describe("describeFiduciaRevert", () => {
   it("is defined for every error in the ABI, even with no arguments", () => {
     for (const item of ERROR_ITEMS) {
-      expect(describeHold8Revert(item.name), item.name).toBeDefined();
+      expect(describeFiduciaRevert(item.name), item.name).toBeDefined();
     }
   });
 
   it("degrades gracefully when the arguments are missing", () => {
     // A node that returns the selector but no data, or an older ABI, still has
     // to produce a readable sentence rather than "undefined".
-    expect(describeHold8Revert("HoldExpired")).toEqual({
+    expect(describeFiduciaRevert("HoldExpired")).toEqual({
       code: "hold_expired",
       title: "That hold has expired, so it can only be returned to the payer now.",
       hint: "Anyone can call reclaim to send the remaining balance back to the payer — including you.",
@@ -294,7 +294,7 @@ describe("describeHold8Revert", () => {
   });
 
   it("returns undefined for an error it does not know", () => {
-    expect(describeHold8Revert("SomeFutureError")).toBeUndefined();
+    expect(describeFiduciaRevert("SomeFutureError")).toBeUndefined();
   });
 });
 
@@ -336,7 +336,7 @@ describe("the generic branches still work", () => {
   });
 
   it("an unrecognised revert still gets a de-camel-cased sentence", () => {
-    const data = encodeErrorResult({abi: hold8Abi, errorName: "HoldExpired", args: [1n, 1n]});
+    const data = encodeErrorResult({abi: fiduciaAbi, errorName: "HoldExpired", args: [1n, 1n]});
     const unknownName = new ContractFunctionRevertedError({
       abi: [{type: "error", name: "SomeOtherVaultError", inputs: []}],
       data: "0x" as Hex,

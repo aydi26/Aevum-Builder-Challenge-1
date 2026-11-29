@@ -1,6 +1,6 @@
 "use client";
 
-import {erc20Abi, hold8Abi, labelTusd8, shortenHex, type AevumPublicClient} from "@aevum/sdk";
+import {erc20Abi, fiduciaAbi, labelTusd8, shortenHex, type AevumPublicClient} from "@aevum/sdk";
 import type {Address, Hash} from "viem";
 import type {UseWalletClientReturnType} from "wagmi";
 
@@ -30,7 +30,7 @@ import {requireVaultAddress, TOKEN_ADDRESS} from "./contracts";
  * The switch is exhaustive and each branch concrete, which is what keeps the
  * whole file free of `any` and of ABI casts.
  */
-export type Hold8Action =
+export type FiduciaAction =
   /** ERC-20 approval for the vault — the explicit step before `authorize`. */
   | {kind: "approve"; amount: bigint}
   | {kind: "authorize"; merchant: Address; amount: bigint; expiry: bigint}
@@ -47,7 +47,7 @@ export type ActionPhase = "checking" | "signing";
 type Signer = NonNullable<UseWalletClientReturnType["data"]>;
 
 /** One short sentence naming what is about to happen, for the status panel. */
-export function actionTitle(action: Hold8Action): string {
+export function actionTitle(action: FiduciaAction): string {
   switch (action.kind) {
     case "approve":
       return `Approve the vault for ${labelTusd8(action.amount)}`;
@@ -77,11 +77,11 @@ export function actionTitle(action: Hold8Action): string {
  * signature" as separate, labelled states instead of showing one unlabelled
  * spinner across both.
  */
-export async function runHold8Action(opts: {
+export async function runFiduciaAction(opts: {
   client: AevumPublicClient;
   wallet: Signer;
   account: Address;
-  action: Hold8Action;
+  action: FiduciaAction;
   onPhase: (phase: ActionPhase) => void;
 }): Promise<Hash> {
   const {client, wallet, account, action, onPhase} = opts;
@@ -106,7 +106,7 @@ export async function runHold8Action(opts: {
     case "authorize": {
       const {request} = await client.simulateContract({
         address: vault,
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         functionName: "authorize",
         args: [action.merchant, action.amount, action.expiry],
         account,
@@ -118,7 +118,7 @@ export async function runHold8Action(opts: {
     case "increaseAuthorization": {
       const {request} = await client.simulateContract({
         address: vault,
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         functionName: "increaseAuthorization",
         args: [action.id, action.extra],
         account,
@@ -130,7 +130,7 @@ export async function runHold8Action(opts: {
     case "capture": {
       const {request} = await client.simulateContract({
         address: vault,
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         functionName: "capture",
         args: [action.id, action.amount],
         account,
@@ -142,7 +142,7 @@ export async function runHold8Action(opts: {
     case "captureAndClose": {
       const {request} = await client.simulateContract({
         address: vault,
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         functionName: "captureAndClose",
         args: [action.id, action.amount],
         account,
@@ -154,7 +154,7 @@ export async function runHold8Action(opts: {
     case "void": {
       const {request} = await client.simulateContract({
         address: vault,
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         functionName: "void",
         args: [action.id],
         account,
@@ -166,7 +166,7 @@ export async function runHold8Action(opts: {
     case "reclaim": {
       const {request} = await client.simulateContract({
         address: vault,
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         functionName: "reclaim",
         args: [action.id],
         account,
@@ -178,7 +178,7 @@ export async function runHold8Action(opts: {
     case "grantMandate": {
       const {request} = await client.simulateContract({
         address: vault,
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         functionName: "grantMandate",
         args: [action.agent, action.perCaptureCap, action.totalCap, action.expiry],
         account,
@@ -190,7 +190,7 @@ export async function runHold8Action(opts: {
     case "revokeMandate": {
       const {request} = await client.simulateContract({
         address: vault,
-        abi: hold8Abi,
+        abi: fiduciaAbi,
         functionName: "revokeMandate",
         args: [action.agent],
         account,

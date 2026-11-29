@@ -1,10 +1,10 @@
 {
   "mcpServers": {
-    "aevum-hold8": {
+    "aevum-fiducia": {
       "command": "node",
       "args": ["mcp/dist/index.js"],
       "env": {
-        "HOLD8_RPC_URL": "https://rpc-test.qday.info"
+        "FIDUCIA_RPC_URL": "https://rpc-test.qday.info"
       }
     }
   }

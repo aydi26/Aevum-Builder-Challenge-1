@@ -11,7 +11,7 @@ import {
   explorer,
   formatExpiry,
   formatTusd8,
-  type Hold8Call,
+  type FiduciaCall,
 } from "@aevum/sdk";
 import {McpServer} from "@modelcontextprotocol/sdk/server/mcp.js";
 import type {CallToolResult} from "@modelcontextprotocol/sdk/types.js";
@@ -31,7 +31,7 @@ import {
   rawTxSchema,
   unixSecondsSchema,
 } from "./amounts.js";
-import {Hold8PlainError, jsonText, money, toPlainMessage} from "./format.js";
+import {FiduciaPlainError, jsonText, money, toPlainMessage} from "./format.js";
 import {PRIVATE_KEY_ENV, type SigningGate} from "./signing.js";
 import {
   estimateCallGas,
@@ -49,7 +49,7 @@ import {
 } from "./vault.js";
 
 /**
- * The Hold8 MCP server.
+ * The Fiducia MCP server.
  *
  * Read-only by default, unsigned by default, and it never throws out of a tool
  * boundary. Those three properties are the whole design:
@@ -58,42 +58,42 @@ import {
  *    `eth_call`s that need no key and no gas, and five more only build
  *    calldata. Exposing a payment contract to a model is only safe if the
  *    default surface cannot move money.
- *  - **Unsigned by default.** `hold8_build_*` returns an unsigned EIP-1559
+ *  - **Unsigned by default.** `fiducia_build_*` returns an unsigned EIP-1559
  *    transaction for the caller's own wallet. Autonomous signing exists, is
- *    opt-in through `HOLD8_PRIVATE_KEY`, and is pinned to chain 44005 — see
+ *    opt-in through `FIDUCIA_PRIVATE_KEY`, and is pinned to chain 44005 — see
  *    `signing.ts`.
  *  - **`isError`, never a throw.** A calling agent has to be able to tell
  *    failure from success without parsing prose, so every handler is wrapped
  *    and every failure comes back as `{isError: true}` with one
- *    plain-language sentence from `humanizeTxError` / `describeHold8Revert`.
+ *    plain-language sentence from `humanizeTxError` / `describeFiduciaRevert`.
  *
  * Nothing in here writes to stdout: stdout is the JSON-RPC channel and a stray
  * `console.log` corrupts the session. Diagnostics go to stderr.
  */
 
-export const SERVER_NAME = "aevum-hold8";
+export const SERVER_NAME = "aevum-fiducia";
 export const SERVER_VERSION = "0.1.0";
 
 /**
  * Server-level instructions. The first thing a calling model reads, so it
- * leads with "run hold8_health", states the 6-decimal rule with its worked
+ * leads with "run fiducia_health", states the 6-decimal rule with its worked
  * example, and says out loud that this is a testnet.
  */
-export const SERVER_INSTRUCTIONS = `Hold8 is an escrowed payment hold for the tUSD8 stablecoin on the Aevum testnet (chain ${AEVUM_CHAIN_ID}, the official testnet of QDay.io). A payer authorizes a hold under a mandatory expiry, the merchant captures part or all of it, and everything un-captured returns to the payer on void, on the capture that closes the hold, or on reclaim after expiry. A merchant can delegate capture to an agent under an on-chain mandate bounded by a per-capture cap, a cumulative cap, a hard expiry and instant revocation.
+export const SERVER_INSTRUCTIONS = `Fiducia is an escrowed payment hold for the tUSD8 stablecoin on the Aevum testnet (chain ${AEVUM_CHAIN_ID}, the official testnet of QDay.io). A payer authorizes a hold under a mandatory expiry, the merchant captures part or all of it, and everything un-captured returns to the payer on void, on the capture that closes the hold, or on reclaim after expiry. A merchant can delegate capture to an agent under an on-chain mandate bounded by a per-capture cap, a cumulative cap, a hard expiry and instant revocation.
 
-Start with hold8_health. It proves which chain, vault and token this server is talking to, confirms the token really reports 6 decimals, and tells you whether autonomous signing is on or off — that is your own authority, so read it rather than assume it.
+Start with fiducia_health. It proves which chain, vault and token this server is talking to, confirms the token really reports 6 decimals, and tells you whether autonomous signing is on or off — that is your own authority, so read it rather than assume it.
 
 Amounts are integer strings in tUSD8 base units, because tUSD8 has 6 decimals: 1 tUSD8 == "1000000", 200.00 tUSD8 == "200000000", 0.01 tUSD8 == "10000". Pass digits in a quoted string — never a float, never a bare JSON number, and never an 18-decimal value, which overstates by 10^12 and is the most common error on this chain. Gas is paid in tQDAY, a separate balance from tUSD8.
 
-Call hold8_quote_capture before you build a capture. It simulates capture(id, amount) with eth_call and, when the vault would refuse, returns the decoded custom-error name with a plain-language sentence explaining it — so you discover why an action is refused without spending gas. The vault checks authority before amount, so the first rule it names is the real one.
+Call fiducia_quote_capture before you build a capture. It simulates capture(id, amount) with eth_call and, when the vault would refuse, returns the decoded custom-error name with a plain-language sentence explaining it — so you discover why an action is refused without spending gas. The vault checks authority before amount, so the first rule it names is the real one.
 
-hold8_build_* tools return unsigned transactions for your own wallet to sign; broadcast the signed bytes with hold8_submit. Nothing is signed or sent unless autonomous signing is explicitly switched on.
+fiducia_build_* tools return unsigned transactions for your own wallet to sign; broadcast the signed bytes with fiducia_submit. Nothing is signed or sent unless autonomous signing is explicitly switched on.
 
 This is a testnet only. tUSD8 is a test token with no value, nothing here is deployed to any mainnet, and nothing has been audited.`;
 
-export type Hold8ServerDeps = VaultContext & {
+export type FiduciaServerDeps = VaultContext & {
   signing: SigningGate;
-  /** How the vault address was resolved. Echoed by hold8_health. */
+  /** How the vault address was resolved. Echoed by fiducia_health. */
   vaultSource?: string;
 };
 
@@ -129,7 +129,7 @@ function guard<A>(
 
 /* ────────────────────────────── the server ────────────────────────────── */
 
-export function createHold8Server(deps: Hold8ServerDeps): McpServer {
+export function createFiduciaServer(deps: FiduciaServerDeps): McpServer {
   const ctx: VaultContext = {
     client: deps.client,
     vault: deps.vault,
@@ -155,9 +155,9 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
   /* ───────────────────────────── health ───────────────────────────── */
 
   server.registerTool(
-    "hold8_health",
+    "fiducia_health",
     {
-      title: "Hold8 health check",
+      title: "Fiducia health check",
       description:
         "Start here. Proves what this server is actually talking to: the live chain id (must " +
         `be ${AEVUM_CHAIN_ID}), the head block, the vault address and whether it has code, the ` +
@@ -187,7 +187,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
   /* ──────────────────────────── single hold ──────────────────────────── */
 
   server.registerTool(
-    "hold8_hold",
+    "fiducia_hold",
     {
       title: "Read one hold",
       description:
@@ -208,7 +208,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
   /* ──────────────────────────── hold list ──────────────────────────── */
 
   server.registerTool(
-    "hold8_holds",
+    "fiducia_holds",
     {
       title: "List holds by payer or merchant",
       description:
@@ -250,7 +250,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
   /* ───────────────────────────── mandate ───────────────────────────── */
 
   server.registerTool(
-    "hold8_mandate",
+    "fiducia_mandate",
     {
       title: "Read an agent mandate",
       description:
@@ -280,7 +280,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
   /* ────────────────────────── stats, solvency ────────────────────────── */
 
   server.registerTool(
-    "hold8_stats",
+    "fiducia_stats",
     {
       title: "Vault activity counters",
       description:
@@ -297,7 +297,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
   );
 
   server.registerTool(
-    "hold8_solvency",
+    "fiducia_solvency",
     {
       title: "Vault solvency",
       description:
@@ -312,7 +312,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
   /* ───────────────────────── capture simulation ───────────────────────── */
 
   server.registerTool(
-    "hold8_quote_capture",
+    "fiducia_quote_capture",
     {
       title: "Simulate a capture before spending gas",
       description:
@@ -323,7 +323,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
         "error name (HoldNotActive, HoldExpired, NotAuthorizedToCapture, MandateIsRevoked, " +
         "MandateHasExpired, ExceedsPerCaptureCap, ExceedsTotalCap, CaptureExceedsRemaining, " +
         "...) together with one plain-language sentence explaining it. Call this before " +
-        "hold8_build_capture. Note the vault checks authority before amount, so an " +
+        "fiducia_build_capture. Note the vault checks authority before amount, so an " +
         "unauthorized caller asking for too much is told it may not capture, not that the " +
         "amount was wrong. Read-only.",
       inputSchema: {
@@ -367,7 +367,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
     );
 
   server.registerTool(
-    "hold8_build_authorize",
+    "fiducia_build_authorize",
     {
       title: "Build an unsigned authorize",
       description:
@@ -399,7 +399,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
         assertValidExpiry(expiry, nowSecondsFromClock());
         const from = resolveFrom(args.from, signing);
         if (sameAddress(from, merchant)) {
-          throw new Hold8PlainError(
+          throw new FiduciaPlainError(
             "The payer and the merchant cannot be the same address — the vault reverts " +
               "MerchantIsPayer. Open the hold in favour of someone else.",
           );
@@ -424,7 +424,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
   );
 
   server.registerTool(
-    "hold8_build_capture",
+    "fiducia_build_capture",
     {
       title: "Build an unsigned capture",
       description:
@@ -433,7 +433,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
         "nothing is signed or sent here. Callable by the merchant, or by an agent inside its " +
         "mandate. The hold stays Active while a remainder exists and closes as Captured when " +
         "a capture exhausts it, so an agent that must settle in full captures exactly " +
-        "`remaining`. Run hold8_quote_capture first: it names the rule that would refuse this " +
+        "`remaining`. Run fiducia_quote_capture first: it names the rule that would refuse this " +
         "before you spend gas.",
       inputSchema: {id: holdIdSchema, amount: amountSchema, from: fromSchema, gas: gasSchema},
       annotations: readOnly,
@@ -450,14 +450,14 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
           action: `capture(${id}, ${amount})`,
           summary:
             `Captures ${formatTusd8(amount)} ${TUSD8.symbol} from hold #${id}, sent as ${from}. ` +
-            `Quote it with hold8_quote_capture first if you have not already.`,
+            `Quote it with fiducia_quote_capture first if you have not already.`,
         };
       },
     ),
   );
 
   server.registerTool(
-    "hold8_build_void",
+    "fiducia_build_void",
     {
       title: "Build an unsigned void",
       description:
@@ -484,7 +484,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
   );
 
   server.registerTool(
-    "hold8_build_grant_mandate",
+    "fiducia_build_grant_mandate",
     {
       title: "Build an unsigned grantMandate",
       description:
@@ -520,7 +520,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
       const perCaptureCap = parsePositiveBaseUnits(args.perCaptureCap, "perCaptureCap");
       const totalCap = parsePositiveBaseUnits(args.totalCap, "totalCap");
       if (perCaptureCap > totalCap) {
-        throw new Hold8PlainError(
+        throw new FiduciaPlainError(
           `A per-capture cap of ${formatTusd8(perCaptureCap)} ${TUSD8.symbol} is larger than ` +
             `the ${formatTusd8(totalCap)} lifetime cap, which the vault rejects with ` +
             `InvalidMandateCaps. Lower perCaptureCap, or raise totalCap.`,
@@ -530,7 +530,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
       assertValidExpiry(expiry, nowSecondsFromClock());
       const from = resolveFrom(args.from, signing);
       if (sameAddress(from, agent)) {
-        throw new Hold8PlainError(
+        throw new FiduciaPlainError(
           "A merchant cannot mandate its own address — the vault reverts AgentIsMerchant. " +
             "A mandate delegates capture to a separate agent key, which is the point of it.",
         );
@@ -542,14 +542,14 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
         summary:
           `Lets ${agent} capture at most ${formatTusd8(perCaptureCap)} ${TUSD8.symbol} per call ` +
           `and ${formatTusd8(totalCap)} in total on ${from}'s holds, until ` +
-          `${formatExpiry(expiry)}. Revoke it at any time with hold8_build_revoke_mandate — ` +
+          `${formatExpiry(expiry)}. Revoke it at any time with fiducia_build_revoke_mandate — ` +
           `revocation is immediate, unconditional and needs no agent cooperation.`,
       };
     }),
   );
 
   server.registerTool(
-    "hold8_build_revoke_mandate",
+    "fiducia_build_revoke_mandate",
     {
       title: "Build an unsigned revokeMandate",
       description:
@@ -584,13 +584,13 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
   /* ──────────────────────────── broadcasting ──────────────────────────── */
 
   server.registerTool(
-    "hold8_submit",
+    "fiducia_submit",
     {
       title: "Broadcast a transaction you already signed",
       description:
         "Broadcasts an already-signed raw transaction with eth_sendRawTransaction and returns " +
         "its hash and explorer link. This server never sees your private key — you sign the " +
-        "output of a hold8_build_* tool with your own wallet and pass the signed bytes here. " +
+        "output of a fiducia_build_* tool with your own wallet and pass the signed bytes here. " +
         "A revert that the node can predict is reported as a plain-language reason instead of " +
         "a hash.",
       inputSchema: {
@@ -606,7 +606,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
       try {
         hash = await ctx.client.sendRawTransaction({serializedTransaction: serialized});
       } catch (err) {
-        throw new Hold8PlainError(
+        throw new FiduciaPlainError(
           `${toPlainMessage(err)} Nothing was broadcast. Check that the hex is a complete, ` +
             `correctly signed transaction for chain ${AEVUM_CHAIN_ID}, that its nonce is the ` +
             `sender's next one, and that the sender holds tQDAY for gas.`,
@@ -626,23 +626,23 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
   );
 
   server.registerTool(
-    "hold8_sign_and_submit",
+    "fiducia_sign_and_submit",
     {
       title: "Sign and broadcast with this server's key (opt-in)",
       description:
         "Signs a transaction with this server's own key and broadcasts it. This is OFF unless " +
         `the operator set ${PRIVATE_KEY_ENV}; when it is off, this tool refuses and the ` +
-        "hold8_build_* tools remain the way to act. Check hold8_health to see which mode you " +
+        "fiducia_build_* tools remain the way to act. Check fiducia_health to see which mode you " +
         "are in. Even when on, three bounds apply: the transaction must be addressed to the " +
-        "configured Hold8 vault, it must carry no native value, and the live chain id is " +
+        "configured Fiducia vault, it must carry no native value, and the live chain id is " +
         "asserted to be " +
         `${AEVUM_CHAIN_ID} before the first signature — a mismatch disables signing for the ` +
-        "rest of the process. Pass the `to` and `data` from a hold8_build_* response.",
+        "rest of the process. Pass the `to` and `data` from a fiducia_build_* response.",
       inputSchema: {
         data: z
           .string()
           .regex(/^0x[0-9a-fA-F]{8,}$/, "`data` is the 0x-prefixed calldata from a build tool.")
-          .describe("Calldata from a hold8_build_* response."),
+          .describe("Calldata from a fiducia_build_* response."),
         to: addressSchema
           .optional()
           .describe("Must be the configured vault. Defaults to it, so it can be omitted."),
@@ -662,7 +662,7 @@ export function createHold8Server(deps: Hold8ServerDeps): McpServer {
         signing: signing.status().detail,
         nextStep:
           "Blocks are about 1 second. Open the explorer link to verify the state change on " +
-          "chain, then re-read the hold with hold8_hold.",
+          "chain, then re-read the hold with fiducia_hold.",
       };
     }),
   );
@@ -676,7 +676,7 @@ function resolveFrom(provided: string | undefined, signing: SigningGate): Addres
   if (provided !== undefined) return parseAddress(provided, "from");
   const signer = signing.status().address;
   if (signer !== undefined) return signer;
-  throw new Hold8PlainError(
+  throw new FiduciaPlainError(
     "`from` is required. Gas has to be estimated for the sender that will actually sign, " +
       "because the vault's authority and tUSD8 allowance checks make the estimate " +
       "sender-dependent. Pass the address of the wallet you will sign with — this server " +
@@ -710,7 +710,7 @@ type BuiltTransaction = {
 async function buildTransaction(
   ctx: VaultContext,
   signing: SigningGate,
-  call: Hold8Call,
+  call: FiduciaCall,
   from: Address,
   gasOverride: string | number | undefined,
 ): Promise<BuiltTransaction> {
@@ -727,7 +727,7 @@ async function buildTransaction(
       gas = (estimated * 120n) / 100n;
       source = `eth_estimateGas as ${from}, plus a 20% buffer`;
     } catch (err) {
-      throw new Hold8PlainError(
+      throw new FiduciaPlainError(
         `${toPlainMessage(err)} Gas could not be estimated, so no transaction was built. ` +
           `If you expect the blocking condition to clear first — an approve that has not ` +
           `landed yet, for instance — pass an explicit \`gas\` limit to build the ` +
@@ -754,7 +754,7 @@ async function buildTransaction(
     nextStep:
       `Nothing has been signed or sent. Sign this with the wallet that owns ${from} — gas is ` +
       `paid in tQDAY, a separate balance from tUSD8 — then broadcast the signed bytes with ` +
-      `hold8_submit.`,
+      `fiducia_submit.`,
   };
 }
 

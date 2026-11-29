@@ -1,11 +1,11 @@
 import {encodeAbiParameters, encodeEventTopics, type Hex, type Log} from "viem";
 import {afterEach, describe, expect, it} from "vitest";
 import {
-  watchHold8Events,
-  type Hold8Event,
-  type Hold8EventClient,
-  type Hold8Subscription,
-  type Hold8Transport,
+  watchFiduciaEvents,
+  type FiduciaEvent,
+  type FiduciaEventClient,
+  type FiduciaSubscription,
+  type FiduciaTransport,
 } from "../src/events.js";
 import {tusd8} from "../src/tokens.js";
 import {BLOCK_HASH, EXPIRY, MERCHANT, PAYER, TX_HASH, VAULT} from "./fixtures.js";
@@ -63,7 +63,7 @@ function stubNode(opts: {
   dropFilterFromPoll?: number;
   /** Refuse `eth_newFilter` outright. */
   noFilterSupport?: boolean;
-}): {client: Hold8EventClient; trace: Trace} {
+}): {client: FiduciaEventClient; trace: Trace} {
   const trace: Trace = {
     head: opts.head,
     filtersCreated: 0,
@@ -107,7 +107,7 @@ function stubNode(opts: {
     },
     // The stub implements only the four methods the watcher calls; viem's full
     // generic client signature is not reproducible by hand.
-  } as unknown as Hold8EventClient;
+  } as unknown as FiduciaEventClient;
 
   return {client: node, trace};
 }
@@ -121,13 +121,13 @@ async function waitFor(predicate: () => boolean, label: string, timeoutMs = 3_00
   throw new Error(`timed out waiting for: ${label}`);
 }
 
-const open: Hold8Subscription[] = [];
+const open: FiduciaSubscription[] = [];
 
 function watch(
-  client: Hold8EventClient,
-  options: Parameters<typeof watchHold8Events>[1],
-): Hold8Subscription {
-  const sub = watchHold8Events(client, options);
+  client: FiduciaEventClient,
+  options: Parameters<typeof watchFiduciaEvents>[1],
+): FiduciaSubscription {
+  const sub = watchFiduciaEvents(client, options);
   open.push(sub);
   return sub;
 }
@@ -136,13 +136,13 @@ afterEach(() => {
   for (const sub of open.splice(0)) sub.stop();
 });
 
-describe("watchHold8Events", () => {
+describe("watchFiduciaEvents", () => {
   it("installs a server-side filter for the live tail", async () => {
     const {client, trace} = stubNode({
       head: 100n,
       changes: [[holdAuthorizedLog(101n, 1n)]],
     });
-    const seen: Hold8Event[] = [];
+    const seen: FiduciaEvent[] = [];
     const sub = watch(client, {
       address: VAULT,
       pollIntervalMs: 1,
@@ -161,7 +161,7 @@ describe("watchHold8Events", () => {
 
   it("starts from the head when no fromBlock is given, so history is not replayed", async () => {
     const {client, trace} = stubNode({head: 500n, logs: [holdAuthorizedLog(10n, 1n)]});
-    const seen: Hold8Event[] = [];
+    const seen: FiduciaEvent[] = [];
     const sub = watch(client, {
       address: VAULT,
       pollIntervalMs: 1,
@@ -181,8 +181,8 @@ describe("watchHold8Events", () => {
       head: 2_500n,
       logs: [holdAuthorizedLog(1_500n, 4n)],
     });
-    const seen: Hold8Event[] = [];
-    const transports: Array<[Hold8Transport, string]> = [];
+    const seen: FiduciaEvent[] = [];
+    const transports: Array<[FiduciaTransport, string]> = [];
     const sub = watch(client, {
       address: VAULT,
       fromBlock: 1n,
@@ -194,7 +194,7 @@ describe("watchHold8Events", () => {
     });
 
     await waitFor(() => seen.length > 0, "a backfilled event");
-    // Three chunks of at most 1001 blocks, exactly as fetchHold8Logs would.
+    // Three chunks of at most 1001 blocks, exactly as fetchFiduciaLogs would.
     expect(trace.logRanges.slice(0, 3)).toEqual([
       [1n, 1001n],
       [1002n, 2002n],
@@ -213,7 +213,7 @@ describe("watchHold8Events", () => {
       dropFilterFromPoll: 2,
       logs: [holdAuthorizedLog(100n, 7n)],
     });
-    const transports: Array<[Hold8Transport, string]> = [];
+    const transports: Array<[FiduciaTransport, string]> = [];
     const errors: unknown[] = [];
     watch(client, {
       address: VAULT,
@@ -240,7 +240,7 @@ describe("watchHold8Events", () => {
       noFilterSupport: true,
       logs: [holdAuthorizedLog(100n, 9n)],
     });
-    const transports: Array<[Hold8Transport, string]> = [];
+    const transports: Array<[FiduciaTransport, string]> = [];
     watch(client, {
       address: VAULT,
       fromBlock: 100n,
@@ -259,7 +259,7 @@ describe("watchHold8Events", () => {
 
   it("can be told to skip filters entirely", async () => {
     const {client, trace} = stubNode({head: 100n, logs: [holdAuthorizedLog(100n, 2n)]});
-    const seen: Hold8Event[] = [];
+    const seen: FiduciaEvent[] = [];
     watch(client, {
       address: VAULT,
       fromBlock: 90n,
@@ -297,7 +297,7 @@ describe("watchHold8Events", () => {
         if (calls === 1) throw new Error("fetch failed");
         return 100n;
       },
-    } as unknown as Hold8EventClient;
+    } as unknown as FiduciaEventClient;
 
     const errors: unknown[] = [];
     const sub = watch(flaky, {

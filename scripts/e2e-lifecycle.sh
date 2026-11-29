@@ -76,7 +76,7 @@ solvent(){ cast call "$V" "solvency()(uint256,uint256,bool)" --rpc-url "$RPC" 2>
 usd()  { node -e "process.stdout.write((Number(process.argv[1])/1e6).toFixed(2))" "$1"; }
 
 echo "════════════════════════════════════════════════════════════"
-echo "  Hold8 — live lifecycle end-to-end"
+echo "  Fiducia — live lifecycle end-to-end"
 echo "════════════════════════════════════════════════════════════"
 echo "  vault     $V"
 echo "  chain     $(cast chain-id --rpc-url "$RPC" 2>/dev/null | tail -1)   head $(cast block-number --rpc-url "$RPC" 2>/dev/null | tail -1)"

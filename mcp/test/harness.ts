@@ -2,7 +2,7 @@ import {aevumTestnet} from "@aevum/sdk";
 import {Client} from "@modelcontextprotocol/sdk/client/index.js";
 import {InMemoryTransport} from "@modelcontextprotocol/sdk/inMemory.js";
 import {createPublicClient, custom, type Address, type Hash, type PublicClient} from "viem";
-import {createHold8Server, type Hold8ServerDeps} from "../src/server.js";
+import {createFiduciaServer, type FiduciaServerDeps} from "../src/server.js";
 import {createSigning, type SignerWallet, type SigningGate} from "../src/signing.js";
 
 /**
@@ -49,8 +49,8 @@ export function offSigning(): SigningGate {
   return createSigning({getChainId: async () => 44005, allowedTo: VAULT});
 }
 
-export function connectedServer(overrides: Partial<Hold8ServerDeps> = {}): Promise<Client> {
-  const deps: Hold8ServerDeps = {
+export function connectedServer(overrides: Partial<FiduciaServerDeps> = {}): Promise<Client> {
+  const deps: FiduciaServerDeps = {
     client: overrides.client ?? failingClient(),
     vault: overrides.vault ?? VAULT,
     explorerUrl: overrides.explorerUrl ?? EXPLORER,
@@ -61,10 +61,10 @@ export function connectedServer(overrides: Partial<Hold8ServerDeps> = {}): Promi
   return connect(deps);
 }
 
-async function connect(deps: Hold8ServerDeps): Promise<Client> {
-  const server = createHold8Server(deps);
+async function connect(deps: FiduciaServerDeps): Promise<Client> {
+  const server = createFiduciaServer(deps);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({name: "hold8-mcp-test", version: "0.0.0"});
+  const client = new Client({name: "fiducia-mcp-test", version: "0.0.0"});
   await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
   return client;
 }

@@ -1,5 +1,5 @@
 import type {Address, Hash} from "viem";
-import {HoldState, type Hold, type HoldStateValue, type Mandate} from "../src/hold8.js";
+import {HoldState, type Hold, type HoldStateValue, type Mandate} from "../src/fiducia.js";
 import {tusd8} from "../src/tokens.js";
 
 export const VAULT = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address;

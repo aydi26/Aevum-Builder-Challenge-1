@@ -38,7 +38,7 @@ export {
 export {explorer, shortenHex} from "./explorer.js";
 
 export {
-  describeHold8Revert,
+  describeFiduciaRevert,
   extractRevert,
   extractRevertDetail,
   humanizeReadError,
@@ -47,14 +47,14 @@ export {
   type FriendlyRevert,
 } from "./errors.js";
 
-/* ───────────────────────── Hold8 / PreAuthVault ───────────────────────── */
+/* ───────────────────────── Fiducia / PreAuthVault ───────────────────────── */
 
 export {
   // abi + enum
   HoldState,
-  Hold8ExpiryError,
+  FiduciaExpiryError,
   MAX_HOLD_DURATION,
-  hold8Abi,
+  fiduciaAbi,
   holdStateFromName,
   holdStateLabel,
   toHoldState,
@@ -96,40 +96,40 @@ export {
   encodeVoid,
   // types
   type Hold,
-  type Hold8Call,
-  type Hold8Check,
-  type Hold8Reader,
+  type FiduciaCall,
+  type FiduciaCheck,
+  type FiduciaReader,
   type HoldStateName,
   type HoldStateValue,
   type Mandate,
   type Solvency,
   type Stats,
-} from "./hold8.js";
+} from "./fiducia.js";
 
 export {
   DEFAULT_LOG_CHUNK_SPAN,
-  HOLD8_EVENT_NAMES,
-  HOLD8_RELEASE_EVENT_NAMES,
-  Hold8BlockRangeError,
-  Hold8LogScanError,
+  FIDUCIA_EVENT_NAMES,
+  FIDUCIA_RELEASE_EVENT_NAMES,
+  FiduciaBlockRangeError,
+  FiduciaLogScanError,
   MAX_LOG_BLOCK_SPAN,
   MIN_LOG_CHUNK_SPAN,
-  fetchHold8Logs,
-  fetchHold8LogsInBlock,
-  hold8EventsFromLogs,
-  hold8EventsFromReceipt,
-  watchHold8Events,
+  fetchFiduciaLogs,
+  fetchFiduciaLogsInBlock,
+  fiduciaEventsFromLogs,
+  fiduciaEventsFromReceipt,
+  watchFiduciaEvents,
   type AuthorizationIncreasedEvent,
-  type FetchHold8LogsOptions,
-  type FetchHold8LogsResult,
-  type Hold8Event,
-  type Hold8EventClient,
-  type Hold8EventMeta,
-  type Hold8EventName,
-  type Hold8FilterClient,
-  type Hold8LogReader,
-  type Hold8Subscription,
-  type Hold8Transport,
+  type FetchFiduciaLogsOptions,
+  type FetchFiduciaLogsResult,
+  type FiduciaEvent,
+  type FiduciaEventClient,
+  type FiduciaEventMeta,
+  type FiduciaEventName,
+  type FiduciaFilterClient,
+  type FiduciaLogReader,
+  type FiduciaSubscription,
+  type FiduciaTransport,
   type HoldAuthorizedEvent,
   type HoldCapturedEvent,
   type HoldReclaimedEvent,
@@ -137,5 +137,5 @@ export {
   type MandateGrantedEvent,
   type MandateRevokedEvent,
   type RemainderReleasedEvent,
-  type WatchHold8EventsOptions,
+  type WatchFiduciaEventsOptions,
 } from "./events.js";

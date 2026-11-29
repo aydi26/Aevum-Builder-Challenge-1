@@ -204,7 +204,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
-  # Coverage: reported, never enforced (yet). Once Hold8 lands, turn the
+  # Coverage: reported, never enforced (yet). Once Fiducia lands, turn the
   # threshold on — but a red build over a coverage percentage during the build
   # window costs more than it buys.
   # ---------------------------------------------------------------------------

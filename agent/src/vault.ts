@@ -12,8 +12,8 @@ import {
   erc20Abi,
   explorer,
   extractRevertDetail,
-  fetchHold8Logs,
-  hold8Abi,
+  fetchFiduciaLogs,
+  fiduciaAbi,
   humanizeTxError,
   readHold,
   readNextHoldId,
@@ -21,7 +21,7 @@ import {
   readStats,
   toHoldState,
   waitForReceiptResilient,
-  type Hold8Call,
+  type FiduciaCall,
   type Solvency,
   type Stats,
 } from "@aevum/sdk";
@@ -206,7 +206,7 @@ export async function readMandateSnapshot(
 ): Promise<MandateSnapshot> {
   const raw = await client.readContract({
     address: vault,
-    abi: hold8Abi,
+    abi: fiduciaAbi,
     functionName: "getMandate",
     args: [merchant, agent],
   });
@@ -233,7 +233,7 @@ export async function readMandateSnapshot(
  * address and it works out the rest.
  *
  * **`eth_getLogs`, chunked, never `eth_subscribe`.** Aevum publishes no
- * WebSocket and caps a log query at 1000 blocks; `fetchHold8Logs` in the SDK
+ * WebSocket and caps a log query at 1000 blocks; `fetchFiduciaLogs` in the SDK
  * owns both facts, including the trap where an unbounded query answers
  * `{"result":[]}` with no error instead of failing.
  */
@@ -247,7 +247,7 @@ export async function discoverMandates(
     onProgress?: (p: {fromBlock: bigint; toBlock: bigint; requests: number}) => void;
   },
 ): Promise<{mandates: MandateSnapshot[]; requests: number; scanned: {from: bigint; to: bigint}}> {
-  const {events, requests} = await fetchHold8Logs(client, {
+  const {events, requests} = await fetchFiduciaLogs(client, {
     address: args.vault,
     fromBlock: args.fromBlock,
     toBlock: args.toBlock,
@@ -332,7 +332,7 @@ export async function simulateAs(
   try {
     await client.simulateContract({
       address: args.vault,
-      abi: hold8Abi,
+      abi: fiduciaAbi,
       functionName: args.method,
       // viem derives the tuple type per overload; the demo and the planner both
       // build these argument lists dynamically, so the cast happens once, here,
@@ -475,7 +475,7 @@ export const GAS = {
  */
 export async function sendPinned(
   signer: Signer,
-  args: {call: Hold8Call; gas: bigint; fees: PinnedFees; nonce?: number},
+  args: {call: FiduciaCall; gas: bigint; fees: PinnedFees; nonce?: number},
 ): Promise<Hash> {
   return signer.sendTransaction({
     to: args.call.to,
@@ -510,7 +510,7 @@ export async function sendAndWait(
   reader: Reader,
   signer: Signer,
   args: {
-    call: Hold8Call;
+    call: FiduciaCall;
     gas: bigint;
     fees: PinnedFees;
     timeoutMs?: number;

@@ -1,11 +1,11 @@
 "use client";
 
-import {MAX_LOG_BLOCK_SPAN, shortenHex, type Hold8Event} from "@aevum/sdk";
+import {MAX_LOG_BLOCK_SPAN, shortenHex, type FiduciaEvent} from "@aevum/sdk";
 
 import {blockLink, txLink} from "@/lib/contracts";
-import {useHold8Activity} from "@/lib/useHold8Activity";
+import {useFiduciaActivity} from "@/lib/useFiduciaActivity";
 
-import {summarizeHold8Event} from "./TxStatus";
+import {summarizeFiduciaEvent} from "./TxStatus";
 import {StaggerList} from "./motion";
 import {
   Card,
@@ -27,7 +27,7 @@ import {
  * at 1000 blocks. The footnote says which transport the live tail settled on
  * and which windows were read, so nothing about the feed's coverage is implied.
  */
-const EVENT_TONES: Record<Hold8Event["name"], PillTone> = {
+const EVENT_TONES: Record<FiduciaEvent["name"], PillTone> = {
   HoldAuthorized: "brand",
   AuthorizationIncreased: "brand",
   HoldCaptured: "ok",
@@ -48,7 +48,7 @@ export function ActivityFeed({
   holdId?: bigint;
   title?: string;
 }) {
-  const {events: allEvents, transport, error, loading, scanned} = useHold8Activity(limit);
+  const {events: allEvents, transport, error, loading, scanned} = useFiduciaActivity(limit);
   const events = holdId === undefined ? allEvents : allEvents.filter((e) => eventHoldId(e) === holdId);
 
   /**
@@ -135,7 +135,7 @@ export function ActivityFeed({
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
               <Pill tone={EVENT_TONES[event.name]}>{event.name}</Pill>
               <span className="min-w-0 flex-1 text-xs text-ink-soft">
-                {summarizeHold8Event(event)}
+                {summarizeFiduciaEvent(event)}
               </span>
               <a
                 className="tabular font-mono text-xs text-ink-soft underline decoration-dotted hover:text-brand"
@@ -183,7 +183,7 @@ export function ActivityFeed({
  * discriminated union is what makes that a compile-time fact rather than an
  * optional-property guess.
  */
-function eventHoldId(event: Hold8Event): bigint | undefined {
+function eventHoldId(event: FiduciaEvent): bigint | undefined {
   switch (event.name) {
     case "MandateGranted":
     case "MandateRevoked":

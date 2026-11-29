@@ -1,13 +1,13 @@
 "use client";
 
-import {AEVUM_CHAIN_ID, AEVUM_FAUCET_URL, shortenHex, TUSD8} from "@aevum/sdk";
+import {AEVUM_CHAIN_ID, AEVUM_FAUCET_URL} from "@aevum/sdk";
 import {ConnectButton} from "@rainbow-me/rainbowkit";
 import Link from "next/link";
 import {usePathname} from "next/navigation";
-import type {ReactNode} from "react";
+import {useEffect, useState, type CSSProperties, type ReactNode} from "react";
 import {useAccount, useChainId, useSwitchChain} from "wagmi";
 
-import {addressLink, tokenLink, VAULT_ADDRESS, VAULT_OVERRIDE_INVALID} from "@/lib/contracts";
+import {VAULT_ADDRESS, VAULT_OVERRIDE_INVALID} from "@/lib/contracts";
 import {WALLETCONNECT_ENABLED} from "@/lib/wagmi";
 
 import {Note, Pill} from "./ui";
@@ -18,16 +18,122 @@ const ROUTES: readonly {href: string; label: string; blurb: string}[] = [
   {href: "/merchant", label: "Merchant", blurb: "Capture, void and govern agents"},
 ];
 
+/**
+ * The landing page is full-bleed and sets its own flat colour, so on that one
+ * route the shell gets out of the way: no max-width, no padding, and a
+ * transparent header that sits over the artwork rather than above it in a bar
+ * of its own. Every other route keeps the ordinary console chrome, which is
+ * what a page full of amounts and addresses wants.
+ */
+const LANDING = "/";
+
+/**
+ * RainbowKit's own accent, re-pointed for the landing only.
+ *
+ * `ConnectButton` is a third-party component with its own blue, which on the
+ * yellow page is the one thing that is not part of the design. These are the
+ * variables RainbowKit itself reads, so this restyles it without forking it or
+ * changing the theme on the console routes where the blue is correct. If the
+ * names ever change upstream the button simply stays blue — the failure mode
+ * is cosmetic, not broken.
+ */
+const RAINBOW_ON_YELLOW = {
+  "--rk-colors-accentColor": "#0a0a0a",
+  "--rk-colors-accentColorForeground": "#ffde21",
+  "--rk-colors-connectButtonBackground": "#0a0a0a",
+  "--rk-colors-connectButtonText": "#ffde21",
+  "--rk-radii-connectButton": "0.6rem",
+} as CSSProperties;
+
+/** The same inversion, for the half of the page that is near-black. */
+const RAINBOW_ON_BLACK = {
+  "--rk-colors-accentColor": "#ffde21",
+  "--rk-colors-accentColorForeground": "#0a0a0a",
+  "--rk-colors-connectButtonBackground": "#ffde21",
+  "--rk-colors-connectButtonText": "#0a0a0a",
+  "--rk-radii-connectButton": "0.6rem",
+} as CSSProperties;
+
 export function AppShell({children}: {children: ReactNode}) {
   const pathname = usePathname();
+  const bare = pathname === LANDING;
+
+  /**
+   * The landing runs yellow, ramps to near-black, and stays there. A fixed bar
+   * in one of those two colours is wrong for half the page, so it follows —
+   * watching the marker the gradient section carries rather than a hard-coded
+   * scroll offset, which would drift the moment the story above it changes
+   * length.
+   */
+  const [onDark, setOnDark] = useState(false);
+
+  // The flat colour has to reach the canvas, or the overscroll area flashes
+  // the console surface on every rubber-band. See `globals.css`.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("landing", bare);
+    root.classList.toggle("landing-dark", bare && onDark);
+    return () => root.classList.remove("landing", "landing-dark");
+  }, [bare, onDark]);
+
+  useEffect(() => {
+    if (!bare) {
+      setOnDark(false);
+      return;
+    }
+    let queued: number | undefined;
+    const read = () => {
+      queued = undefined;
+      const marker = document.getElementById("landing-dark-start");
+      if (!marker) return;
+      // Flip once the ramp has passed the bar's own height, so the swap lands
+      // while the bar is already over dark pixels rather than mid-gradient.
+      setOnDark(marker.getBoundingClientRect().bottom <= 96);
+    };
+    const onScroll = () => {
+      if (queued === undefined) queued = requestAnimationFrame(read);
+    };
+    read();
+    window.addEventListener("scroll", onScroll, {passive: true});
+    window.addEventListener("resize", onScroll, {passive: true});
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (queued !== undefined) cancelAnimationFrame(queued);
+    };
+  }, [bare]);
 
   return (
-    <div className="min-h-dvh">
-      <header className="sticky top-0 z-20 border-b border-line bg-surface/90 backdrop-blur">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3 sm:px-8">
+    <div className={`min-h-dvh ${bare ? "text-black" : ""}`}>
+      {/* Solid, not transparent, even though it is the same colour as the page.
+          The story below is pinned, but everything after it scrolls normally —
+          and against a see-through bar the console's own rows slid up behind
+          the nav links and the two became unreadable on top of each other.
+          Matching the page exactly keeps it looking like no bar at all while
+          still occluding what passes under it. */}
+      <header
+        className={
+          bare
+            ? `fixed top-0 right-0 left-0 z-40 transition-colors duration-500 ${
+                onDark ? "bg-[#0a0a0a] text-[#e8e0d4]" : "bg-[#FFDE21] text-black"
+              }`
+            : "sticky top-0 z-20 border-b border-line bg-surface/90 backdrop-blur"
+        }
+      >
+        <div
+          className={
+            bare
+              ? "flex w-full flex-wrap items-center gap-x-[2vw] gap-y-3 px-[clamp(1rem,4vw,3rem)] py-[1.2rem]"
+              : "mx-auto flex w-full max-w-6xl flex-wrap items-center gap-x-6 gap-y-3 px-5 py-3 sm:px-8"
+          }
+        >
           <Link href="/" className="flex items-baseline gap-2">
-            <span className="text-lg font-semibold tracking-tight">Hold8</span>
-            <span className="hidden text-xs text-ink-soft sm:inline">authorize · capture · void</span>
+            <span className="text-[1.15rem] font-semibold tracking-tight">Fiducia</span>
+            <span
+              className={`hidden text-[0.72rem] sm:inline ${bare ? "opacity-55" : "text-ink-soft"}`}
+            >
+              authorize · capture · void
+            </span>
           </Link>
 
           <nav className="order-3 -mx-1 flex w-full gap-1 overflow-x-auto sm:order-none sm:mx-0 sm:w-auto">
@@ -39,10 +145,12 @@ export function AppShell({children}: {children: ReactNode}) {
                   href={route.href}
                   title={route.blurb}
                   aria-current={active ? "page" : undefined}
-                  className={`rounded-lg px-3 py-1.5 text-sm font-medium whitespace-nowrap transition ${
-                    active
-                      ? "bg-brand-soft text-brand"
-                      : "text-ink-soft hover:bg-line/50 hover:text-ink"
+                  className={`rounded-lg px-[0.75rem] py-[0.35rem] text-[0.85rem] font-medium whitespace-nowrap transition ${
+                    bare
+                      ? "opacity-60 hover:opacity-100"
+                      : active
+                        ? "bg-brand-soft text-brand"
+                        : "text-ink-soft hover:bg-line/50 hover:text-ink"
                   }`}
                 >
                   {route.label}
@@ -51,90 +159,51 @@ export function AppShell({children}: {children: ReactNode}) {
             })}
           </nav>
 
-          <div className="ml-auto">
-            <ConnectButton
-              accountStatus={{smallScreen: "avatar", largeScreen: "full"}}
-              chainStatus="icon"
-              showBalance={false}
-            />
+          <div className="ml-auto flex items-center gap-[0.6rem]">
+            {/* Gas is tQDAY, a balance separate from tUSD8, and an account can
+                hold plenty of the token and still be unable to send anything.
+                That used to be explained in a footnote at the very bottom of
+                the page; a button at the top is the same information in the
+                only form that actually helps. */}
+            <a
+              href={AEVUM_FAUCET_URL}
+              target="_blank"
+              rel="noreferrer"
+              title="tQDAY is the gas token — a separate balance from tUSD8"
+              className={`rounded-lg px-[0.9rem] py-[0.45rem] text-[0.82rem] font-semibold whitespace-nowrap transition ${
+                bare
+                  ? onDark
+                    ? "bg-[#FFDE21] text-[#0a0a0a] hover:opacity-85"
+                    : "bg-black text-[#FFDE21] hover:opacity-85"
+                  : "border border-line text-ink-soft hover:border-ink-soft hover:text-ink"
+              }`}
+            >
+              tQDAY faucet ↗
+            </a>
+            <span style={bare ? (onDark ? RAINBOW_ON_BLACK : RAINBOW_ON_YELLOW) : undefined}>
+              <ConnectButton
+                accountStatus={{smallScreen: "avatar", largeScreen: "full"}}
+                chainStatus="icon"
+                showBalance={false}
+              />
+            </span>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl px-5 py-8 sm:px-8 sm:py-10">
-        <VaultBanner />
-        <ChainBanner />
+      <main className={bare ? "w-full" : "mx-auto w-full max-w-6xl px-5 py-8 sm:px-8 sm:py-10"}>
+        {/* Kept on the landing too. Both are silent unless something is
+            genuinely wrong — a vault that cannot be named, or a wallet on the
+            wrong chain — and an error that clashes with the palette is far
+            better than one nobody is shown. They are boxed on the full-bleed
+            route so they do not stretch to the full width of a monitor. */}
+        <div className={bare ? "mx-auto w-full max-w-6xl px-[clamp(1rem,4vw,3rem)] pt-[5rem] empty:hidden" : undefined}>
+          <VaultBanner />
+          <ChainBanner />
+        </div>
         {children}
       </main>
-
-      <footer className="mx-auto mt-8 w-full max-w-6xl border-t border-line px-5 py-8 text-xs text-ink-soft sm:px-8">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-          <span>
-            Chain <span className="tabular font-mono">{AEVUM_CHAIN_ID}</span> · Aevum Testnet
-          </span>
-          {VAULT_ADDRESS ? (
-            <span>
-              Vault{" "}
-              <a
-                className="font-mono underline decoration-dotted hover:text-brand"
-                href={addressLink(VAULT_ADDRESS)}
-                target="_blank"
-                rel="noreferrer"
-                title={VAULT_ADDRESS}
-              >
-                {shortenHex(VAULT_ADDRESS, 10, 8)}
-              </a>
-            </span>
-          ) : null}
-          <span>
-            Token{" "}
-            <a
-              className="font-mono underline decoration-dotted hover:text-brand"
-              href={tokenLink(TUSD8.address)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              tUSD8
-            </a>{" "}
-            · {TUSD8.decimals} decimals
-          </span>
-          <a className="underline decoration-dotted hover:text-brand" href={AEVUM_FAUCET_URL} target="_blank" rel="noreferrer">
-            tQDAY faucet
-          </a>
-        </div>
-        <p className="mt-3 max-w-prose">
-          Testnet only. tUSD8 is a test token with no value and nothing here is a real payment. Gas
-          is paid in tQDAY, which is a different balance from tUSD8 — an account can hold plenty of
-          tUSD8 and still be unable to send a transaction.
-        </p>
-        <WalletConnectNote />
-      </footer>
     </div>
-  );
-}
-
-/**
- * Says why there is no QR code, instead of leaving a reviewer to guess.
- *
- * Registering WalletConnect without a project id put two failed requests in the
- * console on every page load, so the connector is simply not registered — see
- * `lib/wagmi.ts`. The trade-off is only worth making if it is stated.
- */
-function WalletConnectNote() {
-  if (WALLETCONNECT_ENABLED) return null;
-  return (
-    <p className="mt-3 max-w-prose">
-      Connecting uses whatever wallet this browser has installed. The WalletConnect QR option is
-      switched off because it needs a project id from cloud.reown.com — set{" "}
-      {/* `break-all` because a 36-character monospace token is unbreakable by
-          default, and its min-content width then becomes the floor for every
-          ancestor up to the page: this one made the whole app scroll sideways
-          by 44px at 320px and 4px at 360px, on every route. */}
-      <span className="font-mono break-all">NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID</span> to turn it
-      on. It is
-      left out rather than stubbed so the relay is never called with a placeholder id, which is a
-      console error on every page load and nothing else.
-    </p>
   );
 }
 

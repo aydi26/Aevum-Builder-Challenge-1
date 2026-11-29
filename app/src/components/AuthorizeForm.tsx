@@ -6,7 +6,7 @@ import {
   formatTusd8,
   labelTusd8,
   TUSD8,
-  type Hold8Check,
+  type FiduciaCheck,
 } from "@aevum/sdk";
 import {useState} from "react";
 import {formatEther} from "viem";
@@ -66,7 +66,7 @@ export function AuthorizeForm() {
 
   /* ── preconditions, in the order a user hits them ───────────────────────── */
 
-  const wallet: Hold8Check = !isConnected
+  const wallet: FiduciaCheck = !isConnected
     ? deny("Connect a wallet to open a hold. Reading this page never needed one.")
     : chainId !== AEVUM_CHAIN_ID
       ? deny(`Switch your wallet to Aevum Testnet (chain ${AEVUM_CHAIN_ID}) before signing.`)
@@ -74,7 +74,7 @@ export function AuthorizeForm() {
         ? deny("No vault address is configured, so there is nothing to escrow into.")
         : allow;
 
-  const gasCheck: Hold8Check =
+  const gasCheck: FiduciaCheck =
     gas !== undefined && gas.value === 0n
       ? deny(
           `This account holds no tQDAY, so it cannot pay for any transaction — that is a separate ` +
@@ -82,7 +82,7 @@ export function AuthorizeForm() {
         )
       : allow;
 
-  const merchantCheck: Hold8Check =
+  const merchantCheck: FiduciaCheck =
     merchantText.trim() === ""
       ? deny("Enter the merchant's address — the only account that will be able to capture.")
       : merchant === undefined
@@ -94,7 +94,7 @@ export function AuthorizeForm() {
             )
           : allow;
 
-  const amountCheck: Hold8Check =
+  const amountCheck: FiduciaCheck =
     amountText.trim() === ""
       ? deny("Enter the amount to escrow.")
       : parsedAmount.error !== undefined
@@ -107,14 +107,14 @@ export function AuthorizeForm() {
             )
           : allow;
 
-  const expiryCheck: Hold8Check =
+  const expiryCheck: FiduciaCheck =
     expiryError !== undefined
       ? deny(expiryError)
       : expiry === undefined
-        ? deny("Pick an expiry. Hold8 has no open-ended hold — that is the point of it.")
+        ? deny("Pick an expiry. Fiducia has no open-ended hold — that is the point of it.")
         : allow;
 
-  const approvalCheck: Hold8Check =
+  const approvalCheck: FiduciaCheck =
     needsApproval && amount !== undefined && allowance !== undefined
       ? deny(
           `The vault is approved for ${labelTusd8(allowance)} of your tUSD8, which is ` +

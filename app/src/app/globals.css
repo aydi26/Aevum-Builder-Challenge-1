@@ -80,6 +80,36 @@
     -webkit-font-smoothing: antialiased;
   }
 
+  /*
+    The landing route paints one flat colour edge to edge, and that has to
+    reach the canvas: a background on a wrapper div stops at the wrapper, so
+    the overscroll area at the top and bottom of the page would flash the
+    console's near-white surface on every rubber-band. `AppShell` toggles this
+    class on `<html>`.
+
+    `color-scheme: light` is not decoration. Without it a reader whose OS
+    prefers dark gets dark scrollbars and dark form controls against a bright
+    yellow page — the same mismatch that made the whole app unreadable in
+    light mode once already, in the other direction.
+  */
+  :root.landing,
+  :root.landing body {
+    background-color: #ffde21;
+    color: #0a0a0a;
+    color-scheme: light;
+  }
+
+  /* The landing ramps from yellow to near-black and stays there, so the canvas
+     has to follow or the overscroll area contradicts the half of the page the
+     reader is actually looking at. `AppShell` toggles this from the same
+     scroll read that inverts the header, so the two can never disagree. */
+  :root.landing.landing-dark,
+  :root.landing.landing-dark body {
+    background-color: #0a0a0a;
+    color: #e8e0d4;
+    color-scheme: dark;
+  }
+
   /* Money and hashes must never reflow or be ambiguous. */
   .tabular {
     font-variant-numeric: tabular-nums;

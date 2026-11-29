@@ -8,7 +8,7 @@ import {
   explorer,
   formatExpiry,
   formatTusd8,
-  hold8EventsFromReceipt,
+  fiduciaEventsFromReceipt,
   holdStateLabel,
   humanizeTxError,
   labelTusd8,
@@ -16,7 +16,7 @@ import {
   readSolvency,
   shortenHex,
   tusd8,
-  type Hold8Call,
+  type FiduciaCall,
 } from "@aevum/sdk";
 import {privateKeyToAccount} from "viem/accounts";
 import {encodeFunctionData, type Address} from "viem";
@@ -400,7 +400,7 @@ type RowResult = {
 //////////////////////////////////////////////////////////////*/
 
 const USAGE = `
-pnpm demo:mandate — prove Hold8's agent guardrails with real transactions.
+pnpm demo:mandate — prove Fiducia's agent guardrails with real transactions.
 
   pnpm demo:mandate                        run for real on Aevum testnet (chain ${AEVUM_CHAIN_ID})
   pnpm demo:mandate --dry-run              simulate only. No key, no gas, safe in CI.
@@ -453,7 +453,7 @@ async function main(): Promise<number> {
     agent: addressFor("agent", ["AGENT_ADDRESS"], FALLBACK_ACTORS.agent, dryRun),
   };
 
-  out.lines(heading(`Hold8 — agent mandate guardrails${dryRun ? " (DRY RUN — nothing is broadcast)" : ""}`));
+  out.lines(heading(`Fiducia — agent mandate guardrails${dryRun ? " (DRY RUN — nothing is broadcast)" : ""}`));
   out.line();
 
   const chainId = await assertAevum(reader);
@@ -932,7 +932,7 @@ function predict(
   return verdict.allowed ? "allowed" : verdict.rule;
 }
 
-function callFor(scenario: Scenario, vault: Address, id: bigint): Hold8Call {
+function callFor(scenario: Scenario, vault: Address, id: bigint): FiduciaCall {
   switch (scenario.method) {
     case "capture":
       return calls.capture(vault, {id, amount: scenario.amount});
@@ -956,7 +956,7 @@ async function setupTx(
   args: {reader: Reader; out: Recorder; fees: PinnedFees},
   label: string,
   signer: Signer,
-  call: Hold8Call,
+  call: FiduciaCall,
   gas: bigint,
 ): Promise<SentTx> {
   const {reader, out, fees} = args;
@@ -1084,7 +1084,7 @@ async function openSubjectHold(args: {
   );
 
   const receipt = await reader.getTransactionReceipt({hash: tx.hash});
-  const opened = hold8EventsFromReceipt(receipt).find((e) => e.name === "HoldAuthorized");
+  const opened = fiduciaEventsFromReceipt(receipt).find((e) => e.name === "HoldAuthorized");
   if (opened === undefined) {
     throw new Error(`authorize succeeded but emitted no HoldAuthorized event. See ${tx.explorer}.`);
   }

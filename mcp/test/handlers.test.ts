@@ -25,26 +25,26 @@ const EXPIRY = Math.floor(Date.now() / 1000) + 3600;
 
 /** One set of valid arguments per tool. Every registered tool needs an entry. */
 const FIXTURES: Record<string, Record<string, unknown>> = {
-  hold8_health: {},
-  hold8_hold: {id: 1},
-  hold8_holds: {merchant: MERCHANT},
-  hold8_mandate: {merchant: MERCHANT, agent: AGENT},
-  hold8_stats: {},
-  hold8_solvency: {},
-  hold8_quote_capture: {id: 1, amount: "100000"},
-  hold8_build_authorize: {merchant: MERCHANT, amount: "100000", expiry: EXPIRY, from: PAYER},
-  hold8_build_capture: {id: 1, amount: "100000", from: MERCHANT},
-  hold8_build_void: {id: 1, from: MERCHANT},
-  hold8_build_grant_mandate: {
+  fiducia_health: {},
+  fiducia_hold: {id: 1},
+  fiducia_holds: {merchant: MERCHANT},
+  fiducia_mandate: {merchant: MERCHANT, agent: AGENT},
+  fiducia_stats: {},
+  fiducia_solvency: {},
+  fiducia_quote_capture: {id: 1, amount: "100000"},
+  fiducia_build_authorize: {merchant: MERCHANT, amount: "100000", expiry: EXPIRY, from: PAYER},
+  fiducia_build_capture: {id: 1, amount: "100000", from: MERCHANT},
+  fiducia_build_void: {id: 1, from: MERCHANT},
+  fiducia_build_grant_mandate: {
     agent: AGENT,
     perCaptureCap: "100000",
     totalCap: "200000",
     expiry: EXPIRY,
     from: MERCHANT,
   },
-  hold8_build_revoke_mandate: {agent: AGENT, from: MERCHANT},
-  hold8_submit: {signedRawTx: "0x02f8aa"},
-  hold8_sign_and_submit: {data: "0xdeadbeef"},
+  fiducia_build_revoke_mandate: {agent: AGENT, from: MERCHANT},
+  fiducia_submit: {signedRawTx: "0x02f8aa"},
+  fiducia_sign_and_submit: {data: "0xdeadbeef"},
 };
 
 /** Signing on, but every network call fails — so sign_and_submit fails on RPC. */
@@ -78,10 +78,10 @@ describe("no handler throws out of the tool boundary", () => {
     const {tools} = await client.listTools();
     const readOnly = tools.filter((t) => t.annotations?.readOnlyHint === true).map((t) => t.name);
     const mutating = tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name);
-    expect(readOnly).toContain("hold8_health");
-    expect(readOnly).toContain("hold8_quote_capture");
-    expect(readOnly).toContain("hold8_build_capture");
-    expect(mutating.sort()).toEqual(["hold8_sign_and_submit", "hold8_submit"]);
+    expect(readOnly).toContain("fiducia_health");
+    expect(readOnly).toContain("fiducia_quote_capture");
+    expect(readOnly).toContain("fiducia_build_capture");
+    expect(mutating.sort()).toEqual(["fiducia_sign_and_submit", "fiducia_submit"]);
   });
 
   it.each(Object.keys(FIXTURES))("%s returns isError when the RPC is down", async (name) => {
@@ -101,7 +101,7 @@ describe("no handler throws out of the tool boundary", () => {
 
   it("explains an RPC outage in plain language rather than quoting the transport", async () => {
     const client = await connectedServer({client: failingClient()});
-    const result = await call(client, "hold8_health");
+    const result = await call(client, "fiducia_health");
     expect(result.isError).toBe(true);
     expect(result.text).toMatch(/Couldn't reach the Aevum network/);
   });
@@ -117,23 +117,23 @@ describe("no handler throws out of the tool boundary", () => {
       }),
     });
 
-    const result = await call(client, "hold8_quote_capture", {id: 4242, amount: "100000"});
+    const result = await call(client, "fiducia_quote_capture", {id: 4242, amount: "100000"});
     expect(result.isError).toBe(true);
     expect(result.text).toMatch(/never been opened/);
-    expect(result.text).toMatch(/hold8_holds/);
+    expect(result.text).toMatch(/fiducia_holds/);
   });
 
   it("refuses to sign when signing is off, without touching the network", async () => {
     const client = await connectedServer({client: failingClient()});
-    const result = await call(client, "hold8_sign_and_submit", {data: "0xdeadbeef"});
+    const result = await call(client, "fiducia_sign_and_submit", {data: "0xdeadbeef"});
     expect(result.isError).toBe(true);
     expect(result.text).toMatch(/Autonomous signing is off \(default\)/);
-    expect(result.text).toMatch(/HOLD8_PRIVATE_KEY/);
+    expect(result.text).toMatch(/FIDUCIA_PRIVATE_KEY/);
   });
 
   it("asks for `from` rather than guessing one when signing is off", async () => {
     const client = await connectedServer({client: failingClient()});
-    const result = await call(client, "hold8_build_capture", {id: 1, amount: "100000"});
+    const result = await call(client, "fiducia_build_capture", {id: 1, amount: "100000"});
     expect(result.isError).toBe(true);
     expect(result.text).toMatch(/`from` is required/);
   });
@@ -142,7 +142,7 @@ describe("no handler throws out of the tool boundary", () => {
 describe("the tool boundary reports input mistakes as isError too", () => {
   it("rejects a float amount with the rule and an example", async () => {
     const client = await connectedServer();
-    const result = await call(client, "hold8_quote_capture", {id: 1, amount: "1.5"});
+    const result = await call(client, "fiducia_quote_capture", {id: 1, amount: "1.5"});
     expect(result.isError).toBe(true);
     expect(result.text).toContain('1 tUSD8 is "1000000"');
     expect(result.text).toContain("no decimal point");
@@ -150,7 +150,7 @@ describe("the tool boundary reports input mistakes as isError too", () => {
 
   it("rejects a bare number amount with the same rule", async () => {
     const client = await connectedServer();
-    const result = await call(client, "hold8_build_capture", {
+    const result = await call(client, "fiducia_build_capture", {
       id: 1,
       amount: 100000,
       from: MERCHANT,
@@ -161,7 +161,7 @@ describe("the tool boundary reports input mistakes as isError too", () => {
 
   it("rejects mandate caps the vault would reject, before any RPC call", async () => {
     const client = await connectedServer({client: failingClient()});
-    const result = await call(client, "hold8_build_grant_mandate", {
+    const result = await call(client, "fiducia_build_grant_mandate", {
       agent: AGENT,
       perCaptureCap: "600000",
       totalCap: "500000",
@@ -174,7 +174,7 @@ describe("the tool boundary reports input mistakes as isError too", () => {
 
   it("rejects an expiry past the vault's 30-day maximum, before any RPC call", async () => {
     const client = await connectedServer({client: failingClient()});
-    const result = await call(client, "hold8_build_authorize", {
+    const result = await call(client, "fiducia_build_authorize", {
       merchant: MERCHANT,
       amount: "100000",
       expiry: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 40,
@@ -186,7 +186,7 @@ describe("the tool boundary reports input mistakes as isError too", () => {
 
   it("rejects a hold where the payer is also the merchant", async () => {
     const client = await connectedServer({client: failingClient()});
-    const result = await call(client, "hold8_build_authorize", {
+    const result = await call(client, "fiducia_build_authorize", {
       merchant: MERCHANT,
       amount: "100000",
       expiry: EXPIRY,

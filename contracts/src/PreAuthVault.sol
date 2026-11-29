@@ -7,7 +7,7 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {IPreAuthVault} from "./interfaces/IPreAuthVault.sol";
 
 /// @title PreAuthVault — authorize / capture / void for a single ERC-20
-/// @notice Hold8's core contract. Escrows a stablecoin under a mandatory expiry,
+/// @notice Fiducia's core contract. Escrows a stablecoin under a mandatory expiry,
 ///         lets the merchant capture part or all of it, and returns everything
 ///         un-captured to the payer on void, close or expiry.
 ///

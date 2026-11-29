@@ -7,10 +7,10 @@ import {
   type PublicClient,
   type TransactionReceipt,
 } from "viem";
-import {hold8Abi} from "./hold8.js";
+import {fiduciaAbi} from "./fiducia.js";
 
 /**
- * Hold8 event reading.
+ * Fiducia event reading.
  *
  * ## Why this file exists
  *
@@ -27,7 +27,7 @@ import {hold8Abi} from "./hold8.js";
  *   per tick instead of a fresh range query.
  * - **backfill and recovery:** chunked `eth_getLogs`. Erigon filters are
  *   per-node and expire when idle, so a filter id *will* eventually be dropped;
- *   when that happens {@link watchHold8Events} catches up with `eth_getLogs`
+ *   when that happens {@link watchFiduciaEvents} catches up with `eth_getLogs`
  *   from its cursor and reinstalls the filter. Nothing is missed, and a
  *   deployment that disables filters entirely still works.
  *
@@ -40,8 +40,8 @@ import {hold8Abi} from "./hold8.js";
  * 2. **An unbounded query lies.** `eth_getLogs` with no `fromBlock`/`toBlock`
  *    returns `{"result":[]}` with no error: it silently means `latest..latest`.
  *    An empty array that actually means "you asked wrong" is the worst possible
- *    failure mode for an indexer, so {@link fetchHold8Logs} throws
- *    {@link Hold8BlockRangeError} rather than pass such a call through.
+ *    failure mode for an indexer, so {@link fetchFiduciaLogs} throws
+ *    {@link FiduciaBlockRangeError} rather than pass such a call through.
  */
 
 /*//////////////////////////////////////////////////////////////
@@ -78,10 +78,10 @@ export const MIN_LOG_CHUNK_SPAN = 25n;
  * would have concluded "no activity" — so this is the difference between an
  * indexer that is empty and an indexer that is wrong.
  */
-export class Hold8BlockRangeError extends Error {
+export class FiduciaBlockRangeError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "Hold8BlockRangeError";
+    this.name = "FiduciaBlockRangeError";
   }
 }
 
@@ -91,11 +91,11 @@ export class Hold8BlockRangeError extends Error {
  * Carries {@link resumeFromBlock} so a long backfill can pick up where it
  * stopped instead of starting over.
  */
-export class Hold8LogScanError extends Error {
+export class FiduciaLogScanError extends Error {
   readonly resumeFromBlock: bigint;
   constructor(message: string, resumeFromBlock: bigint, options?: {cause?: unknown}) {
     super(message, options);
-    this.name = "Hold8LogScanError";
+    this.name = "FiduciaLogScanError";
     this.resumeFromBlock = resumeFromBlock;
   }
 }
@@ -105,7 +105,7 @@ export class Hold8LogScanError extends Error {
 //////////////////////////////////////////////////////////////*/
 
 /** Every event `PreAuthVault` emits. */
-export const HOLD8_EVENT_NAMES = [
+export const FIDUCIA_EVENT_NAMES = [
   "HoldAuthorized",
   "AuthorizationIncreased",
   "HoldCaptured",
@@ -125,16 +125,16 @@ export const HOLD8_EVENT_NAMES = [
  * would make a log count of voids disagree with `stats().holdsVoided`. Decode
  * all three or your "returned to payer" total will be short.
  */
-export const HOLD8_RELEASE_EVENT_NAMES = [
+export const FIDUCIA_RELEASE_EVENT_NAMES = [
   "HoldVoided",
   "RemainderReleased",
   "HoldReclaimed",
 ] as const;
 
-export type Hold8EventName = (typeof HOLD8_EVENT_NAMES)[number];
+export type FiduciaEventName = (typeof FIDUCIA_EVENT_NAMES)[number];
 
 /** Where a decoded event came from. Keep it with the payload for explorer links. */
-export type Hold8EventMeta = {
+export type FiduciaEventMeta = {
   blockNumber: bigint;
   blockHash: Hash;
   logIndex: number;
@@ -147,7 +147,7 @@ export type Hold8EventMeta = {
 };
 
 /** A new hold was opened and funds were escrowed. */
-export type HoldAuthorizedEvent = Hold8EventMeta & {
+export type HoldAuthorizedEvent = FiduciaEventMeta & {
   name: "HoldAuthorized";
   id: bigint;
   payer: Address;
@@ -158,7 +158,7 @@ export type HoldAuthorizedEvent = Hold8EventMeta & {
 };
 
 /** The payer topped up a live hold. */
-export type AuthorizationIncreasedEvent = Hold8EventMeta & {
+export type AuthorizationIncreasedEvent = FiduciaEventMeta & {
   name: "AuthorizationIncreased";
   id: bigint;
   extra: bigint;
@@ -166,7 +166,7 @@ export type AuthorizationIncreasedEvent = Hold8EventMeta & {
 };
 
 /** Funds moved from the hold to the merchant. */
-export type HoldCapturedEvent = Hold8EventMeta & {
+export type HoldCapturedEvent = FiduciaEventMeta & {
   name: "HoldCaptured";
   id: bigint;
   merchant: Address;
@@ -185,7 +185,7 @@ export type HoldCapturedEvent = Hold8EventMeta & {
  * Emitted by `void` **only**. The refund side of `captureAndClose` is
  * {@link RemainderReleasedEvent}.
  */
-export type HoldVoidedEvent = Hold8EventMeta & {
+export type HoldVoidedEvent = FiduciaEventMeta & {
   name: "HoldVoided";
   id: bigint;
   payer: Address;
@@ -200,7 +200,7 @@ export type HoldVoidedEvent = Hold8EventMeta & {
  * transaction and no waiting for expiry. The hold ends in `Captured`, not
  * `Voided`.
  */
-export type RemainderReleasedEvent = Hold8EventMeta & {
+export type RemainderReleasedEvent = FiduciaEventMeta & {
   name: "RemainderReleased";
   id: bigint;
   payer: Address;
@@ -208,7 +208,7 @@ export type RemainderReleasedEvent = Hold8EventMeta & {
 };
 
 /** An expired hold was unwound. `by` is whoever paid the gas — reclaim is permissionless. */
-export type HoldReclaimedEvent = Hold8EventMeta & {
+export type HoldReclaimedEvent = FiduciaEventMeta & {
   name: "HoldReclaimed";
   id: bigint;
   payer: Address;
@@ -217,7 +217,7 @@ export type HoldReclaimedEvent = Hold8EventMeta & {
 };
 
 /** A merchant granted or re-granted an agent mandate. A re-grant resets `spent`. */
-export type MandateGrantedEvent = Hold8EventMeta & {
+export type MandateGrantedEvent = FiduciaEventMeta & {
   name: "MandateGranted";
   merchant: Address;
   agent: Address;
@@ -227,7 +227,7 @@ export type MandateGrantedEvent = Hold8EventMeta & {
 };
 
 /** A merchant pulled the kill switch. `spentAtRevocation` is the incident-review number. */
-export type MandateRevokedEvent = Hold8EventMeta & {
+export type MandateRevokedEvent = FiduciaEventMeta & {
   name: "MandateRevoked";
   merchant: Address;
   agent: Address;
@@ -235,7 +235,7 @@ export type MandateRevokedEvent = Hold8EventMeta & {
 };
 
 /** Discriminated on `name`, so `switch (event.name)` narrows the payload. */
-export type Hold8Event =
+export type FiduciaEvent =
   | HoldAuthorizedEvent
   | AuthorizationIncreasedEvent
   | HoldCapturedEvent
@@ -250,20 +250,20 @@ export type Hold8Event =
 //////////////////////////////////////////////////////////////*/
 
 /**
- * Decode raw logs into typed Hold8 events.
+ * Decode raw logs into typed Fiducia events.
  *
- * Logs that are not Hold8 events, or that do not decode cleanly against the
+ * Logs that are not Fiducia events, or that do not decode cleanly against the
  * committed ABI, are dropped rather than thrown — a mixed `eth_getLogs` result
  * or an unrelated event from a future vault version should not take down a
  * poller.
  */
-export function hold8EventsFromLogs(logs: readonly Log[]): Hold8Event[] {
-  const parsed = parseEventLogs({abi: hold8Abi, logs: [...logs]});
-  const out: Hold8Event[] = [];
+export function fiduciaEventsFromLogs(logs: readonly Log[]): FiduciaEvent[] {
+  const parsed = parseEventLogs({abi: fiduciaAbi, logs: [...logs]});
+  const out: FiduciaEvent[] = [];
   for (const log of parsed) {
     if (log.blockNumber === null || log.logIndex === null || log.transactionHash === null) continue;
     if (log.blockHash === null || log.transactionIndex === null) continue;
-    const meta: Hold8EventMeta = {
+    const meta: FiduciaEventMeta = {
       blockNumber: log.blockNumber,
       blockHash: log.blockHash,
       logIndex: log.logIndex,
@@ -305,22 +305,22 @@ export function hold8EventsFromLogs(logs: readonly Log[]): Hold8Event[] {
 }
 
 /**
- * Decode the Hold8 events out of your own transaction receipt.
+ * Decode the Fiducia events out of your own transaction receipt.
  *
  * This is how a UI learns the new hold's id straight after `authorize` —
  * cheaper and more reliable than guessing from `nextHoldId()`, which another
  * payer may have moved in the meantime:
  *
  * ```ts
- * const opened = hold8EventsFromReceipt(receipt).find((e) => e.name === "HoldAuthorized");
+ * const opened = fiduciaEventsFromReceipt(receipt).find((e) => e.name === "HoldAuthorized");
  * if (opened) console.log("hold", opened.id);
  * ```
  */
-export function hold8EventsFromReceipt(receipt: TransactionReceipt): Hold8Event[] {
-  return hold8EventsFromLogs(receipt.logs);
+export function fiduciaEventsFromReceipt(receipt: TransactionReceipt): FiduciaEvent[] {
+  return fiduciaEventsFromLogs(receipt.logs);
 }
 
-function sortEvents(events: Hold8Event[]): Hold8Event[] {
+function sortEvents(events: FiduciaEvent[]): FiduciaEvent[] {
   return events.sort((a, b) => {
     if (a.blockNumber !== b.blockNumber) return a.blockNumber < b.blockNumber ? -1 : 1;
     return a.logIndex - b.logIndex;
@@ -328,9 +328,9 @@ function sortEvents(events: Hold8Event[]): Hold8Event[] {
 }
 
 function filterByName(
-  events: Hold8Event[],
-  names: readonly Hold8EventName[] | undefined,
-): Hold8Event[] {
+  events: FiduciaEvent[],
+  names: readonly FiduciaEventName[] | undefined,
+): FiduciaEvent[] {
   if (names === undefined || names.length === 0) return events;
   const wanted = new Set<string>(names);
   return events.filter((e) => wanted.has(e.name));
@@ -341,15 +341,15 @@ function filterByName(
 //////////////////////////////////////////////////////////////*/
 
 /** The slice of a viem public client the log readers need. */
-export type Hold8LogReader = Pick<PublicClient, "getLogs" | "getBlockNumber">;
+export type FiduciaLogReader = Pick<PublicClient, "getLogs" | "getBlockNumber">;
 
 /** Additionally needed for the server-side filter tail. */
-export type Hold8FilterClient = Pick<
+export type FiduciaFilterClient = Pick<
   PublicClient,
   "createEventFilter" | "getFilterChanges" | "uninstallFilter"
 >;
 
-export type Hold8EventClient = Hold8LogReader & Hold8FilterClient;
+export type FiduciaEventClient = FiduciaLogReader & FiduciaFilterClient;
 
 /**
  * An address-only `eth_newFilter` handle.
@@ -359,19 +359,19 @@ export type Hold8EventClient = Hold8LogReader & Hold8FilterClient;
  * wrong. Module-local, so none of it reaches the emitted declarations.
  */
 async function installLogFilter(
-  client: Hold8FilterClient,
+  client: FiduciaFilterClient,
   address: Address,
   fromBlock: bigint,
-): Promise<ReturnType<Hold8FilterClient["createEventFilter"]> extends Promise<infer T> ? T : never> {
+): Promise<ReturnType<FiduciaFilterClient["createEventFilter"]> extends Promise<infer T> ? T : never> {
   return client.createEventFilter({address, fromBlock});
 }
 
-type Hold8LogFilter = Awaited<ReturnType<typeof installLogFilter>>;
+type FiduciaLogFilter = Awaited<ReturnType<typeof installLogFilter>>;
 
-export type FetchHold8LogsOptions = {
+export type FetchFiduciaLogsOptions = {
   /** The vault address. Required — an unfiltered scan of the whole chain is not useful. */
   address: Address;
-  /** First block to scan, inclusive. Required; see {@link Hold8BlockRangeError}. */
+  /** First block to scan, inclusive. Required; see {@link FiduciaBlockRangeError}. */
   fromBlock: bigint;
   /** Last block to scan, inclusive. Required. */
   toBlock: bigint;
@@ -381,8 +381,8 @@ export type FetchHold8LogsOptions = {
    * Halved automatically if a provider still rejects the range.
    */
   chunkSpan?: bigint;
-  /** Keep only these events. Filtered after decoding — see the note in {@link fetchHold8Logs}. */
-  eventNames?: readonly Hold8EventName[];
+  /** Keep only these events. Filtered after decoding — see the note in {@link fetchFiduciaLogs}. */
+  eventNames?: readonly FiduciaEventName[];
   /** Attempts per chunk before giving up. Default 3. */
   retries?: number;
   /** Base delay between attempts, in ms. Doubles each attempt. Default 400. */
@@ -391,8 +391,8 @@ export type FetchHold8LogsOptions = {
   onProgress?: (p: {fromBlock: bigint; toBlock: bigint; found: number; requests: number}) => void;
 };
 
-export type FetchHold8LogsResult = {
-  events: Hold8Event[];
+export type FetchFiduciaLogsResult = {
+  events: FiduciaEvent[];
   /** Echo of the range actually requested. */
   fromBlock: bigint;
   /** Highest block covered. Persist this as your cursor. */
@@ -404,26 +404,26 @@ export type FetchHold8LogsResult = {
 };
 
 /**
- * Scan a bounded block range for Hold8 events, walking it in chunks the node
+ * Scan a bounded block range for Fiducia events, walking it in chunks the node
  * will actually accept.
  *
  * Both bounds are mandatory and validated: an `eth_getLogs` with no bounds
  * returns an empty result instead of an error, so this throws
- * {@link Hold8BlockRangeError} rather than let that become "no activity".
+ * {@link FiduciaBlockRangeError} rather than let that become "no activity".
  *
  * `eventNames` filters after decoding rather than by topic. The vault emits
  * only seven event types and the address filter already narrows the query to
  * one contract, so a topic filter would save very little and would double the
  * number of code paths that can be wrong.
  *
- * @throws {Hold8BlockRangeError} when a bound is missing or negative.
- * @throws {Hold8LogScanError} when a chunk fails after its retries. The error
+ * @throws {FiduciaBlockRangeError} when a bound is missing or negative.
+ * @throws {FiduciaLogScanError} when a chunk fails after its retries. The error
  *         carries `resumeFromBlock`.
  */
-export async function fetchHold8Logs(
-  client: Hold8LogReader,
-  options: FetchHold8LogsOptions,
-): Promise<FetchHold8LogsResult> {
+export async function fetchFiduciaLogs(
+  client: FiduciaLogReader,
+  options: FetchFiduciaLogsOptions,
+): Promise<FetchFiduciaLogsResult> {
   const {address, eventNames, retries = 3, retryDelayMs = 400, onProgress} = options;
 
   // Runtime checks, not just types: a JS caller, a JSON config or an
@@ -432,8 +432,8 @@ export async function fetchHold8Logs(
   assertBound("fromBlock", options.fromBlock);
   assertBound("toBlock", options.toBlock);
   if (!address) {
-    throw new Hold8BlockRangeError(
-      "fetchHold8Logs needs the vault address — an address-less log scan would read the whole chain.",
+    throw new FiduciaBlockRangeError(
+      "fetchFiduciaLogs needs the vault address — an address-less log scan would read the whole chain.",
     );
   }
 
@@ -449,7 +449,7 @@ export async function fetchHold8Logs(
   let span = clampSpan(options.chunkSpan ?? DEFAULT_LOG_CHUNK_SPAN);
   let cursor = fromBlock;
   let requests = 0;
-  const events: Hold8Event[] = [];
+  const events: FiduciaEvent[] = [];
 
   while (cursor <= toBlock) {
     let end = endOfChunk(cursor, span, toBlock);
@@ -461,7 +461,7 @@ export async function fetchHold8Logs(
       try {
         const logs = await client.getLogs({address, fromBlock: cursor, toBlock: end});
         requests += 1;
-        events.push(...hold8EventsFromLogs(logs));
+        events.push(...fiduciaEventsFromLogs(logs));
         delivered = true;
       } catch (err) {
         requests += 1;
@@ -477,8 +477,8 @@ export async function fetchHold8Logs(
 
         attempt += 1;
         if (attempt >= Math.max(1, retries)) {
-          throw new Hold8LogScanError(
-            `Could not read Hold8 logs for blocks ${cursor}–${end} after ${attempt} attempts. ` +
+          throw new FiduciaLogScanError(
+            `Could not read Fiducia logs for blocks ${cursor}–${end} after ${attempt} attempts. ` +
               `Resume from block ${cursor}.`,
             cursor,
             {cause: err},
@@ -502,27 +502,27 @@ export async function fetchHold8Logs(
 }
 
 /**
- * Every Hold8 event in one block, by hash.
+ * Every Fiducia event in one block, by hash.
  *
  * A `blockHash` query bypasses the 1000-block range cap entirely, so this is
  * the right call when you already have a hash — from a receipt, or from a block
  * you are walking — and it is immune to a reorg renumbering the block under you.
  */
-export async function fetchHold8LogsInBlock(
-  client: Hold8LogReader,
-  args: {address: Address; blockHash: Hash; eventNames?: readonly Hold8EventName[]},
-): Promise<Hold8Event[]> {
+export async function fetchFiduciaLogsInBlock(
+  client: FiduciaLogReader,
+  args: {address: Address; blockHash: Hash; eventNames?: readonly FiduciaEventName[]},
+): Promise<FiduciaEvent[]> {
   const logs = await client.getLogs({address: args.address, blockHash: args.blockHash});
-  return filterByName(hold8EventsFromLogs(logs), args.eventNames);
+  return filterByName(fiduciaEventsFromLogs(logs), args.eventNames);
 }
 
 /*//////////////////////////////////////////////////////////////
                             SUBSCRIPTION
 //////////////////////////////////////////////////////////////*/
 
-export type Hold8Transport = "filter" | "getLogs";
+export type FiduciaTransport = "filter" | "getLogs";
 
-export type WatchHold8EventsOptions = {
+export type WatchFiduciaEventsOptions = {
   address: Address;
   /**
    * Where to start, inclusive. Omit to start at the current head and only
@@ -531,7 +531,7 @@ export type WatchHold8EventsOptions = {
    */
   fromBlock?: bigint;
   chunkSpan?: bigint;
-  eventNames?: readonly Hold8EventName[];
+  eventNames?: readonly FiduciaEventName[];
   /** Milliseconds between polls. Default 2000, matching the SDK's clients. */
   pollIntervalMs?: number;
   /**
@@ -543,26 +543,26 @@ export type WatchHold8EventsOptions = {
   retries?: number;
   retryDelayMs?: number;
   /** Called with each non-empty, block-ordered batch. Awaited, so it can backpressure. */
-  onEvents: (events: Hold8Event[]) => void | Promise<void>;
+  onEvents: (events: FiduciaEvent[]) => void | Promise<void>;
   /** Called whenever the cursor advances. Persist it to resume after a restart. */
   onCursor?: (block: bigint) => void;
   /** Called for every poll failure. The loop keeps going; without this they are silent. */
   onError?: (err: unknown) => void;
   /** Called when the transport changes, e.g. a dropped filter forcing a getLogs catch-up. */
-  onTransport?: (transport: Hold8Transport, reason: string) => void;
+  onTransport?: (transport: FiduciaTransport, reason: string) => void;
 };
 
 /** Stop handle. `cursor()` is the highest block whose events have been delivered. */
-export type Hold8Subscription = {
+export type FiduciaSubscription = {
   stop: () => void;
   cursor: () => bigint | undefined;
 };
 
 /**
- * Follow Hold8 events by polling, with a stop handle.
+ * Follow Fiducia events by polling, with a stop handle.
  *
  * ```ts
- * const sub = watchHold8Events(client, {
+ * const sub = watchFiduciaEvents(client, {
  *   address: vault,
  *   onEvents: (batch) => batch.forEach((e) => console.log(e.name, e.transactionHash)),
  * });
@@ -576,10 +576,10 @@ export type Hold8Subscription = {
  * to a block height that was observed *before* the filter was queried, so the
  * filter cannot report a log for a block the cursor has already passed.
  */
-export function watchHold8Events(
-  client: Hold8EventClient,
-  options: WatchHold8EventsOptions,
-): Hold8Subscription {
+export function watchFiduciaEvents(
+  client: FiduciaEventClient,
+  options: WatchFiduciaEventsOptions,
+): FiduciaSubscription {
   const {
     address,
     chunkSpan,
@@ -596,7 +596,7 @@ export function watchHold8Events(
 
   let stopped = false;
   let cursor: bigint | undefined;
-  let filter: Hold8LogFilter | undefined;
+  let filter: FiduciaLogFilter | undefined;
   let filtersUsable = useServerFilter;
 
   const advance = (block: bigint): void => {
@@ -606,7 +606,7 @@ export function watchHold8Events(
     }
   };
 
-  const deliver = async (events: Hold8Event[]): Promise<void> => {
+  const deliver = async (events: FiduciaEvent[]): Promise<void> => {
     const wanted = filterByName(events, eventNames);
     if (wanted.length > 0) await onEvents(wanted);
   };
@@ -615,7 +615,7 @@ export function watchHold8Events(
   const catchUp = async (head: bigint): Promise<void> => {
     if (cursor === undefined) return;
     if (head <= cursor) return;
-    const result = await fetchHold8Logs(client, {
+    const result = await fetchFiduciaLogs(client, {
       address,
       fromBlock: cursor + 1n,
       toBlock: head,
@@ -666,7 +666,7 @@ export function watchHold8Events(
       return;
     }
 
-    const result = await fetchHold8Logs(client, {
+    const result = await fetchFiduciaLogs(client, {
       address,
       fromBlock: start,
       toBlock: head,
@@ -684,7 +684,7 @@ export function watchHold8Events(
         if (cursor === undefined) await initCursor();
         const delivered = cursor;
         if (delivered === undefined) {
-          throw new Error("watchHold8Events could not establish a starting block.");
+          throw new Error("watchFiduciaEvents could not establish a starting block.");
         }
 
         if (filtersUsable && filter === undefined) {
@@ -707,7 +707,7 @@ export function watchHold8Events(
           const head = await client.getBlockNumber();
           try {
             const changes = await client.getFilterChanges({filter});
-            await deliver(hold8EventsFromLogs(changes));
+            await deliver(fiduciaEventsFromLogs(changes));
             advance(head);
           } catch (err) {
             if (!isFilterGone(err)) throw err;
@@ -746,14 +746,14 @@ export function watchHold8Events(
 
 function assertBound(label: string, value: bigint | undefined): void {
   if (typeof value !== "bigint") {
-    throw new Hold8BlockRangeError(
-      `fetchHold8Logs needs an explicit ${label}. An eth_getLogs call with no block bounds ` +
+    throw new FiduciaBlockRangeError(
+      `fetchFiduciaLogs needs an explicit ${label}. An eth_getLogs call with no block bounds ` +
         `returns an empty result instead of an error on Aevum, which would look like ` +
         `"no activity" rather than a bug.`,
     );
   }
   if (value < 0n) {
-    throw new Hold8BlockRangeError(`${label} cannot be negative; got ${value}.`);
+    throw new FiduciaBlockRangeError(`${label} cannot be negative; got ${value}.`);
   }
 }
 

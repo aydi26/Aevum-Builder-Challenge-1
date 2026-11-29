@@ -3,7 +3,7 @@ import {shortenHex} from "./explorer.js";
 import {labelTusd8} from "./tokens.js";
 
 /**
- * Hold8 / `PreAuthVault` bindings — authorize, capture and void for tUSD8.
+ * Fiducia / `PreAuthVault` bindings — authorize, capture and void for tUSD8.
  *
  * This module is the typed surface over the vault: the ABI, the structs, the
  * read helpers, client-side previews of every revert, and calldata builders.
@@ -37,7 +37,7 @@ import {labelTusd8} from "./tokens.js";
  * (`ReentrancyGuardReentrantCall`, `SafeERC20FailedOperation`) — a missing
  * tUSD8 approval surfaces as the latter, so it is not optional either.
  */
-export const hold8Abi = [
+export const fiduciaAbi = [
   // ── CONSTRUCTOR ─────────────────────────────────────────────────────────────
   {type: "constructor", stateMutability: "nonpayable", inputs: [{name: "token_", type: "address"}]},
 
@@ -613,11 +613,11 @@ export const MAX_HOLD_DURATION = 2_592_000n;
  * bounds, instead of on-chain as `ExpiryInPast(1764…, 1764…)` after a wallet
  * popup and a gas spend.
  */
-export class Hold8ExpiryError extends Error {
+export class FiduciaExpiryError extends Error {
   readonly expiry: bigint;
   constructor(message: string, expiry: bigint) {
     super(message);
-    this.name = "Hold8ExpiryError";
+    this.name = "FiduciaExpiryError";
     this.expiry = expiry;
   }
 }
@@ -663,26 +663,26 @@ export function formatExpiry(unixSeconds: bigint | number): string {
  *
  * @param seconds How long the hold should last. `1 … MAX_HOLD_DURATION`.
  * @param from    Base timestamp; defaults to now. Injectable for tests.
- * @throws {Hold8ExpiryError} when the duration is not a positive integer, or is
+ * @throws {FiduciaExpiryError} when the duration is not a positive integer, or is
  *         longer than {@link MAX_HOLD_DURATION}.
  */
 export function expiryFromNow(seconds: number | bigint, from: bigint = nowSeconds()): bigint {
   if (typeof seconds === "number" && !Number.isInteger(seconds)) {
-    throw new Hold8ExpiryError(
+    throw new FiduciaExpiryError(
       `A hold duration has to be a whole number of seconds; got ${seconds}.`,
       0n,
     );
   }
   const duration = BigInt(seconds);
   if (duration <= 0n) {
-    throw new Hold8ExpiryError(
+    throw new FiduciaExpiryError(
       `A hold has to last at least one second; got ${duration}. ` +
-        `Expiry is mandatory in Hold8 — there is no such thing as an open-ended hold.`,
+        `Expiry is mandatory in Fiducia — there is no such thing as an open-ended hold.`,
       from,
     );
   }
   if (duration > MAX_HOLD_DURATION) {
-    throw new Hold8ExpiryError(
+    throw new FiduciaExpiryError(
       `A hold can run for at most ${MAX_HOLD_DURATION} seconds (30 days); got ${duration}.`,
       from + duration,
     );
@@ -697,18 +697,18 @@ export function expiryFromNow(seconds: number | bigint, from: bigint = nowSecond
  * Mirrors the contract exactly: `expiry <= now` is `ExpiryInPast`, and
  * `expiry > now + MAX_HOLD_DURATION` is `ExpiryTooFar`.
  *
- * @throws {Hold8ExpiryError}
+ * @throws {FiduciaExpiryError}
  */
 export function assertValidExpiry(expiry: bigint, now: bigint = nowSeconds()): void {
   if (expiry <= now) {
-    throw new Hold8ExpiryError(
+    throw new FiduciaExpiryError(
       `That expiry (${formatExpiry(expiry)}) is already in the past — it is now ${formatExpiry(now)}.`,
       expiry,
     );
   }
   const latest = now + MAX_HOLD_DURATION;
   if (expiry > latest) {
-    throw new Hold8ExpiryError(
+    throw new FiduciaExpiryError(
       `A hold can run for at most 30 days, so ${formatExpiry(expiry)} is too far out. ` +
         `The latest expiry the vault accepts right now is ${formatExpiry(latest)}.`,
       expiry,
@@ -726,13 +726,13 @@ export function assertValidExpiry(expiry: bigint, now: bigint = nowSeconds()): v
  * Structural rather than `AevumPublicClient` so a wagmi client, a mainnet-fork
  * test client or a bare `createPublicClient` all work unchanged.
  */
-export type Hold8Reader = Pick<PublicClient, "readContract">;
+export type FiduciaReader = Pick<PublicClient, "readContract">;
 
 /** Full hold record. `state === HoldState.None` means the id was never opened. */
-export async function readHold(client: Hold8Reader, vault: Address, id: bigint): Promise<Hold> {
+export async function readHold(client: FiduciaReader, vault: Address, id: bigint): Promise<Hold> {
   const raw = await client.readContract({
     address: vault,
-    abi: hold8Abi,
+    abi: fiduciaAbi,
     functionName: "getHold",
     args: [id],
   });
@@ -754,7 +754,7 @@ export async function readHold(client: Hold8Reader, vault: Address, id: bigint):
  * these reads collapse into a single HTTP round trip rather than N.
  */
 export async function readHolds(
-  client: Hold8Reader,
+  client: FiduciaReader,
   vault: Address,
   ids: readonly bigint[],
 ): Promise<Hold[]> {
@@ -763,14 +763,14 @@ export async function readHolds(
 
 /** Full mandate record. `expiry === 0n` means this pair never had a mandate. */
 export async function readMandate(
-  client: Hold8Reader,
+  client: FiduciaReader,
   vault: Address,
   merchant: Address,
   agent: Address,
 ): Promise<Mandate> {
   const raw = await client.readContract({
     address: vault,
-    abi: hold8Abi,
+    abi: fiduciaAbi,
     functionName: "getMandate",
     args: [merchant, agent],
   });
@@ -785,13 +785,13 @@ export async function readMandate(
 
 /** What is still capturable or returnable on a hold. Zero once terminal. */
 export async function readRemaining(
-  client: Hold8Reader,
+  client: FiduciaReader,
   vault: Address,
   id: bigint,
 ): Promise<bigint> {
   return client.readContract({
     address: vault,
-    abi: hold8Abi,
+    abi: fiduciaAbi,
     functionName: "remaining",
     args: [id],
   });
@@ -799,24 +799,24 @@ export async function readRemaining(
 
 /** How much an agent may still capture in one go, right now. */
 export async function readMandateHeadroom(
-  client: Hold8Reader,
+  client: FiduciaReader,
   vault: Address,
   merchant: Address,
   agent: Address,
 ): Promise<bigint> {
   return client.readContract({
     address: vault,
-    abi: hold8Abi,
+    abi: fiduciaAbi,
     functionName: "mandateHeadroom",
     args: [merchant, agent],
   });
 }
 
 /** Activity counters — what actually happened on-chain, without indexing logs. */
-export async function readStats(client: Hold8Reader, vault: Address): Promise<Stats> {
+export async function readStats(client: FiduciaReader, vault: Address): Promise<Stats> {
   const raw = await client.readContract({
     address: vault,
-    abi: hold8Abi,
+    abi: fiduciaAbi,
     functionName: "stats",
   });
   return {
@@ -832,27 +832,27 @@ export async function readStats(client: Hold8Reader, vault: Address): Promise<St
 }
 
 /** Proof the vault owes no more than it holds. Surface `healthy` in the UI. */
-export async function readSolvency(client: Hold8Reader, vault: Address): Promise<Solvency> {
+export async function readSolvency(client: FiduciaReader, vault: Address): Promise<Solvency> {
   const [balance, owed, healthy] = await client.readContract({
     address: vault,
-    abi: hold8Abi,
+    abi: fiduciaAbi,
     functionName: "solvency",
   });
   return {balance, owed, healthy};
 }
 
 /** The id the next `authorize` will use. Ids start at 1; 0 is never valid. */
-export async function readNextHoldId(client: Hold8Reader, vault: Address): Promise<bigint> {
+export async function readNextHoldId(client: FiduciaReader, vault: Address): Promise<bigint> {
   return client.readContract({
     address: vault,
-    abi: hold8Abi,
+    abi: fiduciaAbi,
     functionName: "nextHoldId",
   });
 }
 
 /** The token the vault escrows. Worth asserting equals `TUSD8.address` on boot. */
-export async function readVaultToken(client: Hold8Reader, vault: Address): Promise<Address> {
-  return client.readContract({address: vault, abi: hold8Abi, functionName: "token"});
+export async function readVaultToken(client: FiduciaReader, vault: Address): Promise<Address> {
+  return client.readContract({address: vault, abi: fiduciaAbi, functionName: "token"});
 }
 
 /*//////////////////////////////////////////////////////////////
@@ -865,11 +865,11 @@ export async function readVaultToken(client: Hold8Reader, vault: Address): Promi
  * `reason` is a finished sentence, not a code, so a disabled button can always
  * explain itself: `<button disabled={!check.ok} title={check.ok ? "" : check.reason}>`.
  */
-export type Hold8Check = {ok: true} | {ok: false; reason: string};
+export type FiduciaCheck = {ok: true} | {ok: false; reason: string};
 
-const OK: Hold8Check = {ok: true};
+const OK: FiduciaCheck = {ok: true};
 
-function no(reason: string): Hold8Check {
+function no(reason: string): FiduciaCheck {
   return {ok: false, reason};
 }
 
@@ -971,7 +971,7 @@ function previewCapture(
   nowSeconds: bigint,
   amount: bigint | undefined,
   close: boolean,
-): Hold8Check {
+): FiduciaCheck {
   if (!isActive(hold)) return no(explainHoldNotActive(hold.state));
   if (isExpired(hold, nowSeconds)) return no(expiredReason(hold));
 
@@ -1060,7 +1060,7 @@ export function canCapture(
   mandate: Mandate | undefined,
   nowSeconds: bigint,
   amount?: bigint,
-): Hold8Check {
+): FiduciaCheck {
   return previewCapture(hold, caller, mandate, nowSeconds, amount, false);
 }
 
@@ -1078,7 +1078,7 @@ export function canCaptureAndClose(
   mandate: Mandate | undefined,
   nowSeconds: bigint,
   amount?: bigint,
-): Hold8Check {
+): FiduciaCheck {
   return previewCapture(hold, caller, mandate, nowSeconds, amount, true);
 }
 
@@ -1094,7 +1094,7 @@ export function canCaptureAndClose(
  * agent close a hold. That is what bounds a leaked agent key's blast radius to
  * the mandate's `totalCap` rather than to every open hold the merchant has.
  */
-export function canClose(hold: Hold, caller: Address): Hold8Check {
+export function canClose(hold: Hold, caller: Address): FiduciaCheck {
   if (!isActive(hold)) return no(explainHoldNotActive(hold.state));
   if (!sameAddress(caller, hold.merchant)) return no(CLOSE_IS_MERCHANT_ONLY);
   return OK;
@@ -1107,7 +1107,7 @@ export function canClose(hold: Hold, caller: Address): Hold8Check {
  * expiry-gated — void stays open after expiry because its destination is the
  * payer either way.
  */
-export function canVoid(hold: Hold, caller: Address): Hold8Check {
+export function canVoid(hold: Hold, caller: Address): FiduciaCheck {
   if (!isActive(hold)) return no(explainHoldNotActive(hold.state));
   if (!sameAddress(caller, hold.merchant)) {
     return no(
@@ -1125,7 +1125,7 @@ export function canVoid(hold: Hold, caller: Address): Hold8Check {
  * caller check — reclaim is permissionless on purpose, and the funds can only
  * go to the recorded payer, so a keeper gains nothing but the gas bill.
  */
-export function canReclaim(hold: Hold, nowSeconds: bigint): Hold8Check {
+export function canReclaim(hold: Hold, nowSeconds: bigint): FiduciaCheck {
   if (!isActive(hold)) return no(explainHoldNotActive(hold.state));
   if (nowSeconds < hold.expiry) {
     return no(
@@ -1148,7 +1148,7 @@ export function canIncreaseAuthorization(
   caller: Address,
   nowSeconds: bigint,
   extra?: bigint,
-): Hold8Check {
+): FiduciaCheck {
   if (!isActive(hold)) return no(explainHoldNotActive(hold.state));
   if (!sameAddress(caller, hold.payer)) {
     return no("Only the payer who opened this hold can add to it.");
@@ -1175,7 +1175,7 @@ export function canIncreaseAuthorization(
  * builders never touch a signer, a nonce or a gas price — Aevum runs EIP-1559
  * and the wallet should pick the fees.
  */
-export type Hold8Call = {to: Address; data: Hex};
+export type FiduciaCall = {to: Address; data: Hex};
 
 /**
  * Escrow `amount` and open a hold in favour of `merchant`.
@@ -1188,11 +1188,11 @@ export type Hold8Call = {to: Address; data: Hex};
 export function encodeAuthorize(
   vault: Address,
   args: {merchant: Address; amount: bigint; expiry: bigint},
-): Hold8Call {
+): FiduciaCall {
   return {
     to: vault,
     data: encodeFunctionData({
-      abi: hold8Abi,
+      abi: fiduciaAbi,
       functionName: "authorize",
       args: [args.merchant, args.amount, args.expiry],
     }),
@@ -1203,11 +1203,11 @@ export function encodeAuthorize(
 export function encodeIncreaseAuthorization(
   vault: Address,
   args: {id: bigint; extra: bigint},
-): Hold8Call {
+): FiduciaCall {
   return {
     to: vault,
     data: encodeFunctionData({
-      abi: hold8Abi,
+      abi: fiduciaAbi,
       functionName: "increaseAuthorization",
       args: [args.id, args.extra],
     }),
@@ -1215,11 +1215,11 @@ export function encodeIncreaseAuthorization(
 }
 
 /** Pay `amount` from the hold to the merchant, leaving any remainder held. */
-export function encodeCapture(vault: Address, args: {id: bigint; amount: bigint}): Hold8Call {
+export function encodeCapture(vault: Address, args: {id: bigint; amount: bigint}): FiduciaCall {
   return {
     to: vault,
     data: encodeFunctionData({
-      abi: hold8Abi,
+      abi: fiduciaAbi,
       functionName: "capture",
       args: [args.id, args.amount],
     }),
@@ -1238,11 +1238,11 @@ export function encodeCapture(vault: Address, args: {id: bigint; amount: bigint}
 export function encodeCaptureAndClose(
   vault: Address,
   args: {id: bigint; amount: bigint},
-): Hold8Call {
+): FiduciaCall {
   return {
     to: vault,
     data: encodeFunctionData({
-      abi: hold8Abi,
+      abi: fiduciaAbi,
       functionName: "captureAndClose",
       args: [args.id, args.amount],
     }),
@@ -1250,18 +1250,18 @@ export function encodeCaptureAndClose(
 }
 
 /** Release the whole remainder to the payer and close the hold. Merchant only. */
-export function encodeVoid(vault: Address, args: {id: bigint}): Hold8Call {
+export function encodeVoid(vault: Address, args: {id: bigint}): FiduciaCall {
   return {
     to: vault,
-    data: encodeFunctionData({abi: hold8Abi, functionName: "void", args: [args.id]}),
+    data: encodeFunctionData({abi: fiduciaAbi, functionName: "void", args: [args.id]}),
   };
 }
 
 /** After expiry, return the remainder to the payer. Callable by anyone. */
-export function encodeReclaim(vault: Address, args: {id: bigint}): Hold8Call {
+export function encodeReclaim(vault: Address, args: {id: bigint}): FiduciaCall {
   return {
     to: vault,
-    data: encodeFunctionData({abi: hold8Abi, functionName: "reclaim", args: [args.id]}),
+    data: encodeFunctionData({abi: fiduciaAbi, functionName: "reclaim", args: [args.id]}),
   };
 }
 
@@ -1274,11 +1274,11 @@ export function encodeReclaim(vault: Address, args: {id: bigint}): Hold8Call {
 export function encodeGrantMandate(
   vault: Address,
   args: {agent: Address; perCaptureCap: bigint; totalCap: bigint; expiry: bigint},
-): Hold8Call {
+): FiduciaCall {
   return {
     to: vault,
     data: encodeFunctionData({
-      abi: hold8Abi,
+      abi: fiduciaAbi,
       functionName: "grantMandate",
       args: [args.agent, args.perCaptureCap, args.totalCap, args.expiry],
     }),
@@ -1286,11 +1286,11 @@ export function encodeGrantMandate(
 }
 
 /** Kill an agent's authority immediately. Reverts if there was no mandate. */
-export function encodeRevokeMandate(vault: Address, args: {agent: Address}): Hold8Call {
+export function encodeRevokeMandate(vault: Address, args: {agent: Address}): FiduciaCall {
   return {
     to: vault,
     data: encodeFunctionData({
-      abi: hold8Abi,
+      abi: fiduciaAbi,
       functionName: "revokeMandate",
       args: [args.agent],
     }),

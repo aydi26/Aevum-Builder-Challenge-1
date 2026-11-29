@@ -1,4 +1,4 @@
-# Deploying Hold8 to Vercel
+# Deploying Fiducia to Vercel
 
 The frontend (`app/`, `@aevum/app`) deploys to Vercel. **GitHub Actions owns
 the gate; Vercel only hosts.** Nothing is published until `forge fmt --check`,

@@ -11,8 +11,8 @@ import {
   isActive,
   isExpired,
   isTerminal,
-  type Hold8Check,
-} from "../src/hold8.js";
+  type FiduciaCheck,
+} from "../src/fiducia.js";
 import {tusd8} from "../src/tokens.js";
 import {
   AFTER_EXPIRY,
@@ -27,7 +27,7 @@ import {
 } from "./fixtures.js";
 
 /** Assert a check failed, and return its sentence. */
-function reason(check: Hold8Check): string {
+function reason(check: FiduciaCheck): string {
   expect(check.ok).toBe(false);
   if (check.ok) throw new Error("expected a rejection");
   return check.reason;

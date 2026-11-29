@@ -1,18 +1,18 @@
 import {
   AEVUM_CHAIN_ID,
-  Hold8LogScanError,
+  FiduciaLogScanError,
   HoldState,
   MAX_LOG_BLOCK_SPAN,
   TUSD8,
   explorer,
-  fetchHold8Logs,
+  fetchFiduciaLogs,
   formatExpiry,
   formatTusd8,
   holdStateLabel,
   humanizeTxError,
   labelTusd8,
   shortenHex,
-  type Hold8Event,
+  type FiduciaEvent,
   type Solvency,
   type Stats,
 } from "@aevum/sdk";
@@ -65,7 +65,7 @@ import {
 } from "./vault.js";
 
 /**
- * Hold8's capture agent — a deterministic worker.
+ * Fiducia's capture agent — a deterministic worker.
  *
  * ## There is no model in this loop, and that is the design
  *
@@ -99,7 +99,7 @@ import {
  */
 
 const USAGE = `
-Hold8 capture agent — deterministic, mandate-bounded.
+Fiducia capture agent — deterministic, mandate-bounded.
 
   pnpm agent:dry-run                  read-only: plan, simulate, print. No key, no gas.
   pnpm agent --execute                sign and send. Asserts chain ${AEVUM_CHAIN_ID} first.
@@ -208,7 +208,7 @@ async function main(): Promise<number> {
   const reader = createReader(rpc.value);
 
   const mode = options.execute ? "EXECUTE — transactions will be signed and sent" : "DRY RUN — nothing is signed";
-  out.lines(heading(`Hold8 capture agent · ${options.execute ? "EXECUTE" : "DRY RUN"}`));
+  out.lines(heading(`Fiducia capture agent · ${options.execute ? "EXECUTE" : "DRY RUN"}`));
   out.line();
   out.lines(
     renderKeyValues([
@@ -282,7 +282,7 @@ async function main(): Promise<number> {
       const friendly = humanizeTxError(err);
       tickOut.line(`tick ${tick} failed: ${friendly.title}`);
       if (friendly.hint) tickOut.line(`  ${friendly.hint}`);
-      if (err instanceof Hold8LogScanError) {
+      if (err instanceof FiduciaLogScanError) {
         tickOut.line(`  resuming the log scan from block ${err.resumeFromBlock}`);
         cursor = err.resumeFromBlock - 1n;
       }
@@ -329,7 +329,7 @@ async function runTick(args: TickArgs): Promise<bigint> {
 
   // ── log tail: eth_getLogs, chunked. No eth_subscribe exists on Aevum. ──────
   const from = args.cursor === undefined ? firstScanBlock(view.head.number, args.deployBlock) : args.cursor + 1n;
-  const scan = await fetchHold8Logs(reader, {
+  const scan = await fetchFiduciaLogs(reader, {
     address: vault,
     fromBlock: from,
     toBlock: view.head.number,
@@ -454,7 +454,7 @@ function firstScanBlock(head: bigint, deployBlock: bigint): bigint {
                              RENDERING
 //////////////////////////////////////////////////////////////*/
 
-function renderEvents(events: readonly Hold8Event[]): string[] {
+function renderEvents(events: readonly FiduciaEvent[]): string[] {
   return renderTable(
     [
       {header: "block", align: "right"},
@@ -466,7 +466,7 @@ function renderEvents(events: readonly Hold8Event[]): string[] {
   );
 }
 
-function describeEvent(event: Hold8Event): string {
+function describeEvent(event: FiduciaEvent): string {
   switch (event.name) {
     case "HoldAuthorized":
       return `#${event.id} ${labelTusd8(event.amount)} ${shortenHex(event.payer)} → ${shortenHex(event.merchant)}`;

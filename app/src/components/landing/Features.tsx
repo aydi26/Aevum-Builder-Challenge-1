@@ -25,7 +25,7 @@ const FEATURES: readonly {
   {
     title: "A hold, not an allowance",
     body: "The tUSD8 moves into the vault. An approval is not a hold — it does not stop the payer spending the same balance somewhere else a second later, so the funds a merchant thought were reserved can simply be gone by the time they capture.",
-    tint: "text-brand",
+    tint: "text-ink",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="size-6">
         <path
@@ -39,7 +39,7 @@ const FEATURES: readonly {
   {
     title: "Charge the real amount",
     body: "Capture part of a hold, more than once, strictly before it expires. A hotel reserving 200 charges the 140 you actually spent, and the remaining 60 was never out of your name. Everything un-captured returns on void, on the closing capture, or after expiry.",
-    tint: "text-[oklch(0.45_0.14_230)] dark:text-[oklch(0.78_0.13_230)]",
+    tint: "text-ink",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="size-6">
         <path
@@ -53,7 +53,7 @@ const FEATURES: readonly {
   {
     title: "Delegation that cannot overreach",
     body: "A merchant may let an agent capture, bounded by a per-capture cap, a lifetime cap, a hard expiry and same-block revocation. The agent can only move money from a hold its merchant already owns, to that merchant — it cannot pick a destination, open a hold, void one, or close one.",
-    tint: "text-[oklch(0.42_0.13_150)] dark:text-[oklch(0.78_0.15_150)]",
+    tint: "text-ink",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="size-6">
         <path

@@ -1,6 +1,6 @@
 # Friction log — building on Aevum / QDay
 
-Developer feedback for the QDay team, written while building **Hold8** (an escrowed
+Developer feedback for the QDay team, written while building **Fiducia** (an escrowed
 authorize / capture / void vault for tUSD8) during Aevum Builder Challenge #1. Every entry
 below is something that actually cost time in this repository, with the artifact that still
 documents it — a comment in `foundry.toml`, a type annotation in the SDK, a webpack alias
