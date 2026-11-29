@@ -59,11 +59,18 @@ export function AppShell({children}: {children: ReactNode}) {
   const bare = pathname === LANDING;
 
   /**
-   * The landing runs yellow, ramps to near-black, and stays there. A fixed bar
-   * in one of those two colours is wrong for half the page, so it follows —
-   * watching the marker the gradient section carries rather than a hard-coded
-   * scroll offset, which would drift the moment the story above it changes
-   * length.
+   * The landing runs yellow, ramps to near-black, and stays there.
+   *
+   * A bar that *flips* at some threshold is wrong for the whole length of the
+   * ramp: bright yellow sitting on an already-olive page, then a jump. So it
+   * does not flip — it is painted with the exact mix the page has at the top
+   * of the screen, read from the gradient section's own box. Both use
+   * `color-mix(in oklab, …)` over the same two colours, so the bar is the same
+   * colour as the pixel row behind it at every scroll position, by
+   * construction rather than by tuning.
+   *
+   * `onDark` survives only to pick the text colour and `color-scheme`, which
+   * cannot sensibly be interpolated.
    */
   const [onDark, setOnDark] = useState(false);
 
@@ -81,14 +88,21 @@ export function AppShell({children}: {children: ReactNode}) {
       setOnDark(false);
       return;
     }
+    const root = document.documentElement;
     let queued: number | undefined;
     const read = () => {
       queued = undefined;
       const marker = document.getElementById("landing-dark-start");
       if (!marker) return;
-      // Flip once the ramp has passed the bar's own height, so the swap lands
-      // while the bar is already over dark pixels rather than mid-gradient.
-      setOnDark(marker.getBoundingClientRect().bottom <= 96);
+      const box = marker.getBoundingClientRect();
+      // How far through the ramp the top of the viewport is: 0 above it, 1
+      // below. `-top / height` is exactly the gradient's own parameter.
+      const ramp = Math.min(Math.max(-box.top / Math.max(box.height, 1), 0), 1);
+      root.style.setProperty("--landing-ramp", ramp.toFixed(4));
+      // Text and `color-scheme` are the two things that cannot be mixed, so
+      // they switch — at the point the background is dark enough that cream
+      // beats black on it.
+      setOnDark(ramp > 0.55);
     };
     const onScroll = () => {
       if (queued === undefined) queued = requestAnimationFrame(read);
@@ -100,6 +114,7 @@ export function AppShell({children}: {children: ReactNode}) {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
       if (queued !== undefined) cancelAnimationFrame(queued);
+      root.style.removeProperty("--landing-ramp");
     };
   }, [bare]);
 
@@ -112,10 +127,18 @@ export function AppShell({children}: {children: ReactNode}) {
           Matching the page exactly keeps it looking like no bar at all while
           still occluding what passes under it. */}
       <header
+        style={
+          bare
+            ? {
+                backgroundColor:
+                  "color-mix(in oklab, #FFDE21, #0a0a0a calc(var(--landing-ramp, 0) * 100%))",
+              }
+            : undefined
+        }
         className={
           bare
-            ? `fixed top-0 right-0 left-0 z-40 transition-colors duration-500 ${
-                onDark ? "bg-[#0a0a0a] text-[#e8e0d4]" : "bg-[#FFDE21] text-black"
+            ? `fixed top-0 right-0 left-0 z-40 transition-colors duration-300 ${
+                onDark ? "text-[#e8e0d4]" : "text-black"
               }`
             : "sticky top-0 z-20 border-b border-line bg-surface/90 backdrop-blur"
         }
@@ -147,7 +170,7 @@ export function AppShell({children}: {children: ReactNode}) {
                   aria-current={active ? "page" : undefined}
                   className={`rounded-lg px-[0.75rem] py-[0.35rem] text-[0.85rem] font-medium whitespace-nowrap transition ${
                     bare
-                      ? "opacity-60 hover:opacity-100"
+                      ? "opacity-80 hover:opacity-100"
                       : active
                         ? "bg-brand-soft text-brand"
                         : "text-ink-soft hover:bg-line/50 hover:text-ink"
