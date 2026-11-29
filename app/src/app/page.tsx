@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 
+import {Hero} from "@/components/landing/Hero";
+import {SPOTLIGHT, SpotlightField} from "@/components/motion";
 import {NetworkStatus} from "@/components/NetworkStatus";
 import {Card, Note, Pill, SectionHeading} from "@/components/ui";
 import {VaultOverview} from "@/components/VaultOverview";
@@ -35,75 +37,25 @@ const LIFECYCLE: readonly {step: string; title: string; body: string}[] = [
 export default function Home() {
   return (
     <div className="space-y-10">
-      <section className="grid gap-8 lg:grid-cols-[1.1fr_1fr] lg:items-start">
-        <div>
-          <Pill tone="brand">Aevum Builder Challenge #1 · testnet only</Pill>
-          <h1 className="mt-4 text-3xl font-semibold tracking-tight sm:text-4xl">
-            Authorize, capture, void — for a stablecoin.
-          </h1>
-          <p className="mt-3 max-w-xl text-base leading-relaxed text-ink-soft">
-            Every card payment is three operations: an authorization reserves funds, a capture takes
-            some or all of them later, and a void releases the reservation. Token rails only
-            implement the last step, which is why a hotel cannot take a crypto deposit, a fuel pump
-            cannot pre-authorize, and an agent cannot be given a budget it might not fully spend.
-            Hold8 is that missing primitive, in a contract with no owner, no pause and no upgrade
-            path.
-          </p>
-
-          <div className="mt-6 flex flex-wrap gap-3">
-            <Link
-              href="/holds"
-              className="rounded-lg bg-brand px-5 py-2.5 text-sm font-medium text-white transition hover:opacity-90"
-            >
-              See the live holds →
-            </Link>
-            <Link
-              href="/merchant"
-              className="rounded-lg border border-line bg-surface-raised px-5 py-2.5 text-sm font-medium transition hover:border-ink-soft"
-            >
-              Merchant console
-            </Link>
-            <Link
-              href="/payer"
-              className="rounded-lg border border-line bg-surface-raised px-5 py-2.5 text-sm font-medium transition hover:border-ink-soft"
-            >
-              Payer view
-            </Link>
-          </div>
-
-          <Note>
-            <span className="mt-4 block max-w-xl">
-              <span className="font-medium text-ink">No wallet needed to look.</span>{" "}
-              <Link className="underline decoration-dotted hover:text-brand" href="/holds">
-                /holds
-              </Link>{" "}
-              renders every hold on the deployed vault, in every state, from public{" "}
-              <span className="font-mono">eth_call</span> reads — no extension, no funds, no
-              signature.
-            </span>
-          </Note>
-        </div>
-
-        <NetworkStatus />
-      </section>
+      <Hero />
 
       <VaultOverview />
 
       <section>
         <SectionHeading>The hold lifecycle</SectionHeading>
-        <ol className="grid gap-4 md:grid-cols-3">
+        <SpotlightField as="ol" className="grid gap-4 md:grid-cols-3">
           {LIFECYCLE.map((item) => (
-            <Card as="li" key={item.step} className="p-5">
+            <Card as="li" key={item.step} className={`${SPOTLIGHT} p-5`}>
               <p className="font-mono text-xs text-brand">{item.step}</p>
               <h3 className="mt-2 text-sm font-semibold">{item.title}</h3>
               <p className="mt-2 text-sm leading-relaxed text-ink-soft">{item.body}</p>
             </Card>
           ))}
-        </ol>
+        </SpotlightField>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-2">
-        <Card className="p-5">
+      <SpotlightField as="section" className="grid gap-4 md:grid-cols-2">
+        <Card className={`${SPOTLIGHT} p-5`}>
           <SectionHeading aside={<Pill tone="warn">safety control</Pill>}>
             Who may capture a hold
           </SectionHeading>
@@ -128,7 +80,7 @@ export default function Home() {
           </Note>
         </Card>
 
-        <Card className="p-5">
+        <Card className={`${SPOTLIGHT} p-5`}>
           <SectionHeading>Honest about the prior art</SectionHeading>
           <p className="text-sm leading-relaxed text-ink-soft">
             The hold state machine is not novel in the wider ecosystem — Base&apos;s Commerce
@@ -144,7 +96,9 @@ export default function Home() {
             </span>
           </Note>
         </Card>
-      </section>
+      </SpotlightField>
+
+      <NetworkStatus />
     </div>
   );
 }
