@@ -191,6 +191,31 @@ export function CountUpMoney({
   );
 }
 
+/**
+ * The arrow on a primary call to action, which nudges forward on hover.
+ *
+ * `aria-hidden`, because it decorates a link that already says where it goes;
+ * announcing "arrow" after "See the live holds" is noise. The nudge is a
+ * `transition`, so the reduced-motion block in `globals.css` zeroes it with
+ * everything else. Requires `group` on the link.
+ */
+export function ArrowRight({className = ""}: {className?: string}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`size-4 shrink-0 transition-transform group-hover:translate-x-0.5 ${className}`}
+    >
+      <path d="M13 7l5 5-5 5M18 12H6" />
+    </svg>
+  );
+}
+
 /** Give a card this class and a `SpotlightField` ancestor will light it. */
 export const SPOTLIGHT = "spotlight";
 
@@ -402,6 +427,84 @@ export function StaggerList<T>({
           </div>
         </li>
       ))}
+    </Tag>
+  );
+}
+
+/**
+ * Reveals a section as it scrolls into view.
+ *
+ * The obvious implementation — render at `opacity: 0`, then show when an
+ * observer fires — has two failure modes this one refuses. If JavaScript never
+ * runs, or `IntersectionObserver` is missing, the page is **permanently
+ * blank**; and anything already on screen at first paint visibly blinks out
+ * before animating back, which is the same defect the components above were
+ * fixed for.
+ *
+ * So nothing is ever hidden during render. On mount, a section is hidden *only
+ * if it is below the fold* — where, by definition, nobody can see it being
+ * hidden — and then revealed when it arrives. A section already in view simply
+ * stays as it is. With no JavaScript, every section renders visible, which is
+ * the correct degradation for a page whose job is to be read.
+ */
+export function Reveal({
+  children,
+  className = "",
+  delayMs = 0,
+  as: Tag = "div",
+}: {
+  children: ReactNode;
+  className?: string;
+  delayMs?: number;
+  as?: "div" | "section";
+}) {
+  const ref = useRef<HTMLElement | null>(null);
+  /** `null` = never armed, so render untouched. */
+  const [state, setState] = useState<null | "hidden" | "shown">(null);
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    // Only arm for content the reader cannot currently see.
+    if (node.getBoundingClientRect().top < window.innerHeight) return;
+    setState("hidden");
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) {
+            setState("shown");
+            observer.disconnect();
+          }
+        }
+      },
+      // Fires a little before the edge, so the motion reads as the section
+      // arriving rather than as it catching up.
+      {rootMargin: "0px 0px -72px 0px"},
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <Tag
+      ref={ref as never}
+      className={className}
+      style={
+        state === "hidden"
+          ? {opacity: 0}
+          : state === "shown"
+            ? {
+                animation: "rise-in var(--motion-slow) var(--ease-out) both",
+                animationDelay: `${delayMs}ms`,
+              }
+            : undefined
+      }
+    >
+      {children}
     </Tag>
   );
 }
