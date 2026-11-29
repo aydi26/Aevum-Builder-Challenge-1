@@ -4,8 +4,9 @@ import Link from "next/link";
 
 import {CallToAction} from "@/components/landing/CallToAction";
 import {Features} from "@/components/landing/Features";
-import {Hero} from "@/components/landing/Hero";
+import {LiveConsole} from "@/components/landing/LiveConsole";
 import {HowItWorks} from "@/components/landing/HowItWorks";
+import {ScrollStory} from "@/components/landing/ScrollStory";
 import {Stats} from "@/components/landing/Stats";
 import {Verify} from "@/components/landing/Verify";
 import {Reveal, SPOTLIGHT, SpotlightField} from "@/components/motion";
@@ -16,27 +17,28 @@ import {VaultOverview} from "@/components/VaultOverview";
 /**
  * The landing page.
  *
- * Its only job is to get a reviewer to live data in one click — and to show
- * them some before they click, which is why the vault's own `solvency()` is
- * already inside the hero.
+ * It opens on a scroll-driven story — the viewport pins, three lines draw
+ * themselves across it, and five beats carry the argument — and then settles
+ * into ordinary sections that back that argument with chain data. The order is
+ * deliberate: the story makes a claim, and the very next thing on the page is
+ * the vault answering `solvency()` for itself.
  *
- * The run of sections is the conventional marketing shape: hero, facts,
- * capabilities, how it works, proof, closing call. Two departures from that
- * shape are deliberate. The hero's console carries a **live** chain read
- * rather than an illustrative mock-up, and the "logos of things we use" slot
- * is a row of links that can each contradict us. Both are the same
- * substitution: a reader should be able to check the page rather than be
- * reassured by it.
+ * Two departures from the usual shape for a page like this, both the same
+ * substitution. `LiveConsole` is a real `eth_call` rather than an illustrative
+ * mock-up, and the slot that normally holds a row of chain and library logos
+ * is instead four links that can each contradict us. A reviewer with five
+ * minutes should be able to *check* the page rather than be reassured by it.
  *
- * Below the marketing, the two cards that follow are not marketing — the
- * mandate is a safety control and the prior-art note names the work this is
- * built after. They belong on this page precisely because a landing page is
- * where a project is most tempted to overclaim.
+ * The two cards near the bottom are not marketing — the mandate is a safety
+ * control and the prior-art note names the work this is built after. They
+ * belong here precisely because a landing page is where a project is most
+ * tempted to overclaim.
  */
 export default function Home() {
   return (
     <div className="space-y-16 sm:space-y-24">
-      <Hero />
+      <ScrollStory />
+      <LiveConsole />
       <Stats />
       <Features />
       <HowItWorks />
