@@ -136,13 +136,25 @@
 
     /* Belt and braces: zeroing the tokens handles everything that uses
        them, and this catches anything that does not — including a
-       future addition by someone who forgot. */
+       future addition by someone who forgot.
+
+       `animation-delay` is in here for a reason that is easy to miss.
+       Zeroing only the *duration* leaves a staggered entrance intact:
+       every animation here uses `fill-mode: both`, and the backwards
+       fill applies the `from` keyframe — `opacity: 0` — for the whole
+       delay. So the hero still arrived in five discrete steps over
+       240ms and the proof panel sat blank for a quarter-second, which
+       is precisely the staggered entrance a reduced-motion reader asked
+       to be spared. The delays are what produce the stagger, so they
+       have to go too. */
     *,
     *::before,
     *::after {
       animation-duration: 0.01ms !important;
+      animation-delay: 0ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
+      transition-delay: 0ms !important;
       scroll-behavior: auto !important;
     }
   }
@@ -161,10 +173,23 @@
   }
 
   /* A brief wash of brand colour, so a new row is noticeable once and then
-     stops competing with the rest of the list. */
+     stops competing with the rest of the list.
+
+     The colour is held for the first third rather than decaying from
+     frame one. `--ease-out` is ~78% complete by 104ms, so a wash that
+     started fading immediately was effectively gone in a tenth of a
+     second — while the row was *simultaneously* fading up from
+     `opacity: 0` via `rise-in`, which hid what little was left. A
+     highlight nobody can perceive is not a highlight.
+
+     `color-mix` against the brand rather than `--color-brand-soft` for
+     the same reason: brand-soft against the light surface is about a
+     1.2:1 difference, which is below the threshold of noticing. This
+     reads on both schemes because it mixes with whatever is beneath. */
   @keyframes land {
-    0% {
-      background-color: var(--color-brand-soft);
+    0%,
+    35% {
+      background-color: color-mix(in oklab, var(--color-brand) 18%, transparent);
     }
     100% {
       background-color: transparent;

@@ -6,8 +6,8 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
 
 /**
@@ -19,30 +19,52 @@ import {
  * appear — but the constraints below are specific to a tool that moves money,
  * and a general-purpose component would not carry them:
  *
- *   - **A money counter must land on the exact value.** Interpolating toward a
- *     target and rounding each frame can display a number that was never true,
- *     and the final frame must be the real amount, not `Math.round` of an
- *     easing curve. So the animation drives a *display* value and the final
- *     frame is assigned, not computed.
+ *   - **A money counter must land on the exact value, and must never display a
+ *     number that was never true.** Both halves matter. Rounding an easing
+ *     curve at t=1 is occasionally one unit out, so the final frame is
+ *     *assigned*; and the animation starts from what is on screen rather than
+ *     from the last requested target, so retargeting mid-flight cannot jump
+ *     through a figure the vault never held.
  *
  *   - **It must animate on change, not on render.** The vault is polled every
- *     second. A counter that restarts whenever its parent re-renders would
- *     leave the page permanently in motion and the numbers permanently
- *     untrustworthy.
+ *     eight seconds and invalidated on every live event. A counter that
+ *     restarted whenever its parent re-rendered would leave the page
+ *     permanently in motion and the numbers permanently untrustworthy.
  *
  *   - **`prefers-reduced-motion` is honoured, not approximated.** Every effect
  *     resolves to its final state instantly. Nothing is merely faster.
  *
  *   - **No dependency.** `/merchant` already ships 380 kB of first-load
  *     JavaScript; a motion library to move three numbers would be a poor trade.
- *     Everything here is `requestAnimationFrame` and two CSS custom properties.
+ *     Everything here is `requestAnimationFrame` and three custom properties.
+ *
+ * ## Why only `CountUpMoney` asks JavaScript whether motion is wanted
+ *
+ * `globals.css` already zeroes the duration tokens under
+ * `prefers-reduced-motion` *and*, belt and braces, forces
+ * `animation-duration: 0.01ms !important` on every element and pseudo-element.
+ * A CSS keyframe therefore needs no JavaScript gate, and is strictly better off
+ * without one: `useEffect` runs *after* the browser paints, so a component that
+ * waits for an effect to decide paints once in its resting state and then has
+ * `animation` added to a live element — which starts the animation from
+ * scratch, and with `both` the backwards fill blanks it on the spot. The reader
+ * sees the content appear, vanish, and animate back in, on every mount.
+ *
+ * So `StaggerList` and `ConfirmMark` attach their animations unconditionally
+ * and let the stylesheet decide, exactly as `landing/Hero.tsx` does.
+ * `CountUpMoney` is the one genuine exception: it is a JavaScript animation
+ * driving a text node, which no media query can switch off.
  */
 
-/** Honours the OS preference, and keeps honouring it if the user changes it. */
+/**
+ * Honours the OS preference, and keeps honouring it if the user changes it.
+ *
+ * Starts `true` so the very first paint is the still one — guessing "animate"
+ * and correcting after mount is how a reduced-motion reader sees exactly the
+ * movement they asked not to see. For `CountUpMoney` that default is free:
+ * a counter's resting state and its reduced-motion state are the same thing.
+ */
 export function useReducedMotion(): boolean {
-  // Starts `true` so the very first paint is the still one. Guessing "animate"
-  // and correcting after mount is how a reduced-motion reader sees exactly the
-  // flash of movement they asked not to see.
   const [reduced, setReduced] = useState(true);
 
   useEffect(() => {
@@ -78,20 +100,37 @@ export function CountUpMoney({
 }) {
   const reduced = useReducedMotion();
   const [shown, setShown] = useState(units);
-  // The value the last animation was asked to reach. Compared against `units`
-  // so a re-render with an unchanged amount does nothing at all.
+  /** The value the last animation was asked to reach. */
   const target = useRef(units);
+  /**
+   * The value currently on screen.
+   *
+   * The animation has to start from this and not from `target`. Starting from
+   * the previous *target* means a second reading arriving mid-flight makes the
+   * display snap to the old target before sliding to the new one — asserting,
+   * for a frame, a balance the vault never had. Two captures in consecutive
+   * ~1s blocks is enough to trigger it, and the agent demo does exactly that.
+   */
+  const painted = useRef(units);
   const frame = useRef<number | undefined>(undefined);
 
   useEffect(() => {
-    if (target.current === units) return;
-    const from = target.current;
-    target.current = units;
-
+    // Deliberately above the equality guard. A dep change that is *not*
+    // `units` — the OS preference flipping while a frame is in flight — must
+    // still land on the truth. Returning early there would leave the visible
+    // balance frozen on an interpolated value until the next poll, which on
+    // the hero is the headline "the vault holds" figure.
     if (reduced) {
+      target.current = units;
+      painted.current = units;
       setShown(units);
       return;
     }
+
+    if (target.current === units) return;
+
+    const from = painted.current;
+    target.current = units;
 
     // bigint cannot be interpolated, and Number loses precision above 2^53.
     // Interpolating the *delta* keeps the arithmetic small even when the
@@ -99,6 +138,7 @@ export function CountUpMoney({
     // always tiny.
     const delta = Number(units - from);
     if (!Number.isFinite(delta)) {
+      painted.current = units;
       setShown(units);
       return;
     }
@@ -110,13 +150,13 @@ export function CountUpMoney({
       const t = Math.min((now - started) / duration, 1);
       if (t >= 1) {
         // The last frame is the real number, assigned rather than computed.
-        // Rounding an easing curve at t=1 is usually exact and occasionally
-        // one unit out, and "occasionally wrong" is not a property a balance
-        // may have.
+        painted.current = units;
         setShown(units);
         return;
       }
-      setShown(from + BigInt(Math.round(delta * EASE_OUT_CUBIC(t))));
+      const next = from + BigInt(Math.round(delta * EASE_OUT_CUBIC(t)));
+      painted.current = next;
+      setShown(next);
       frame.current = requestAnimationFrame(step);
     };
 
@@ -126,12 +166,26 @@ export function CountUpMoney({
     };
   }, [units, durationMs, reduced]);
 
+  // Derived during render rather than read from state, so a reduced-motion
+  // reader is never one painted frame behind the real amount.
+  const display = reduced ? units : shown;
+  const animating = display !== units;
+
   return (
     <span className={`tabular ${className}`}>
-      {/* The accessible value is always the real one. A screen reader reads
-          the amount, never a frame of the animation. */}
-      <span aria-hidden="true">{formatTusd8(shown)}</span>
-      <span className="sr-only">{formatTusd8(units)}</span>
+      {/* At rest — which is almost always — the amount is in the DOM exactly
+          once, so selecting it and pasting it into `cast` yields one number.
+          The animated/accessible split exists only while a frame actually
+          differs from the truth, and a screen reader reads the real amount
+          throughout. */}
+      {animating ? (
+        <>
+          <span aria-hidden="true">{formatTusd8(display)}</span>
+          <span className="sr-only">{formatTusd8(units)}</span>
+        </>
+      ) : (
+        formatTusd8(units)
+      )}
       {symbol ? <span className="ml-1 text-xs text-ink-soft">{TUSD8.symbol}</span> : null}
     </span>
   );
@@ -249,6 +303,9 @@ export function SpotlightField({
  * paint get a short stagger; rows that appear later get the stagger *and* a
  * wash of brand colour, because those are the ones worth noticing.
  *
+ * @param as The feed is reverse-chronological, so its order carries meaning
+ *        and `ol` is the honest element. Defaults to `ul` for the genuinely
+ *        unordered caller.
  * @param itemKey Stable identity per row — a transaction hash, not an index.
  *        An index would mark every row as new the moment one is prepended.
  */
@@ -256,6 +313,7 @@ export function StaggerList<T>({
   items,
   itemKey,
   children,
+  as: Tag = "ul",
   stepMs = 28,
   maxStaggered = 12,
   className = "",
@@ -263,56 +321,88 @@ export function StaggerList<T>({
   items: readonly T[];
   itemKey: (item: T) => string;
   children: (item: T, isNew: boolean) => ReactNode;
+  as?: "ul" | "ol";
   stepMs?: number;
   maxStaggered?: number;
   className?: string;
 }) {
-  const reduced = useReducedMotion();
-  const seen = useRef<Set<string> | null>(null);
-
+  // State rather than a ref, because this is seeded during render: a ref
+  // written in a render React then discards keeps the write, so an interrupted
+  // render could seed this from rows that never committed. State from a
+  // discarded render is discarded with it.
+  //
   // Everything present on the first render counts as already seen, so a full
   // page load does not flash twenty rows as if they had all just happened.
-  if (seen.current === null) {
-    seen.current = new Set(items.map(itemKey));
-  }
+  const [known] = useState(() => new Set(items.map(itemKey)));
 
-  const known = seen.current;
+  /**
+   * The verdict per key, decided once.
+   *
+   * `known` grows after every commit, so re-deriving `isNew` from it would
+   * flip a row back to "not new" on the very next render — and `/holds`
+   * re-renders every second from `useNowSeconds`, plus again whenever a live
+   * event invalidates the queries. That truncated the 520ms `land` wash at
+   * roughly 500ms and, because the highlight wrapper appeared and then
+   * vanished, changed the row's element tree and remounted its whole subtree:
+   * a keyboard user who had tabbed to that row's explorer link lost focus to
+   * `<body>`. So the decision is remembered, and the wrapper is now always
+   * rendered with only its `style` varying.
+   *
+   * This one *is* a ref written during render, unlike `known` above, and that
+   * is deliberate rather than an oversight. The semantics being frozen are
+   * "was this key new the first time anything observed it", so an entry
+   * surviving a discarded render is the correct answer and not a stale one —
+   * the key genuinely was absent from `known` at that moment. Keeping it also
+   * means an interrupted render cannot change a row's verdict on retry.
+   */
+  const decided = useRef(new Map<string, boolean>());
+
   const rows = items.map((item) => {
     const key = itemKey(item);
-    const isNew = !known.has(key);
+    let isNew = decided.current.get(key);
+    if (isNew === undefined) {
+      isNew = !known.has(key);
+      decided.current.set(key, isNew);
+    }
     return {item, key, isNew};
   });
 
   useEffect(() => {
     for (const row of rows) known.add(row.key);
+    // Pruned to what is on screen. `items` is capped by the caller, so this
+    // map stays the size of the visible list instead of growing all session.
+    const live = new Set(rows.map((row) => row.key));
+    for (const key of [...decided.current.keys()]) {
+      if (!live.has(key)) decided.current.delete(key);
+    }
   });
 
   return (
-    <ul className={className}>
+    <Tag className={className}>
       {rows.map((row, index) => (
         <li
           key={row.key}
           // Capped: staggering the hundredth row by three seconds is a bug, not
-          // an effect.
+          // an effect. Attached unconditionally — the stylesheet zeroes the
+          // duration under `prefers-reduced-motion`, and gating on an effect
+          // would blank the list for a frame on every mount.
           style={
-            reduced
-              ? undefined
-              : ({
-                  animation: `rise-in var(--motion-base) var(--ease-out) both`,
-                  animationDelay: `${Math.min(index, maxStaggered) * stepMs}ms`,
-                } as CSSProperties)
+            {
+              animation: "rise-in var(--motion-base) var(--ease-out) both",
+              animationDelay: `${Math.min(index, maxStaggered) * stepMs}ms`,
+            } as CSSProperties
           }
         >
-          {row.isNew && !reduced ? (
-            <div style={{animation: "land var(--motion-slow) var(--ease-out) both"}}>
-              {children(row.item, true)}
-            </div>
-          ) : (
-            children(row.item, row.isNew)
-          )}
+          {/* Always present, so a row never changes shape and never remounts.
+              Only the `style` tells the new rows apart. `land` ends on
+              `transparent`, and `both` holds that, so a highlighted row does
+              not stay lit. */}
+          <div style={row.isNew ? {animation: "land var(--motion-slow) var(--ease-out) both"} : undefined}>
+            {children(row.item, row.isNew)}
+          </div>
         </li>
       ))}
-    </ul>
+    </Tag>
   );
 }
 
@@ -323,6 +413,10 @@ export function StaggerList<T>({
  * "submitted" or "pending": a mark that appears before the chain has agreed
  * would be the app telling a comfortable lie, which is the one thing a
  * payments UI must never do.
+ *
+ * Both animations are attached unconditionally and left to the stylesheet. An
+ * effect-gated version paints the finished mark, then blanks it and draws it
+ * again — so "Confirmed ✓" appeared, vanished and came back on every receipt.
  */
 export function ConfirmMark({
   label = "Confirmed",
@@ -331,12 +425,10 @@ export function ConfirmMark({
   label?: string;
   className?: string;
 }) {
-  const reduced = useReducedMotion();
-
   return (
     <span
       className={`inline-flex items-center gap-1.5 text-ok ${className}`}
-      style={reduced ? undefined : {animation: "settle-in var(--motion-base) var(--ease-settle) both"}}
+      style={{animation: "settle-in var(--motion-base) var(--ease-settle) both"}}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true" className="size-4 shrink-0">
         <path
@@ -347,11 +439,7 @@ export function ConfirmMark({
           strokeLinecap="round"
           strokeLinejoin="round"
           strokeDasharray="24"
-          style={
-            reduced
-              ? undefined
-              : {animation: "draw-check var(--motion-base) var(--ease-out) both"}
-          }
+          style={{animation: "draw-check var(--motion-base) var(--ease-out) both"}}
         />
       </svg>
       {label}

@@ -32,8 +32,18 @@ export function Hero() {
     <section className="relative isolate overflow-hidden rounded-3xl border border-line">
       <MeshBackground />
 
+      {/* `min-w-0` on both children is load-bearing, not tidying.
+          Below `lg` this is a single `auto` track, and a grid item's default
+          `min-width: auto` is its content-based minimum — so the un-wrappable
+          `cast call <42-char address>` line below set the track's floor and
+          pushed it ~420px wide inside a 390px phone. With `overflow-hidden` on
+          the section that clipped ~96px of hero that no gesture could reveal:
+          the lead paragraph lost the end of every line and the "and owes"
+          figure — the one number this panel exists to show — was cut
+          mid-number. `min-w-0` lets the track collapse to the viewport, which
+          is also what finally makes the `pre`'s own scrolling engage. */}
       <div className="grid gap-10 px-6 py-14 sm:px-10 sm:py-20 lg:grid-cols-[1.15fr_1fr] lg:items-center">
-        <div>
+        <div className="min-w-0">
           <span
             className="inline-flex items-center gap-2 rounded-full border border-brand/30 bg-brand/5 px-3 py-1.5 text-xs font-medium text-ink-soft"
             style={{animation: "rise-in var(--motion-base) var(--ease-out) both"}}
@@ -54,7 +64,23 @@ export function Hero() {
           >
             Hold the money.
             <br />
-            <span className="bg-gradient-to-br from-brand via-sky-500 to-cyan-400 bg-clip-text text-transparent dark:to-cyan-300">
+            {/* Two fixes live in this class list.
+
+                The light-mode stops are darker than the obvious choice because
+                the gradient runs to the bottom-right, so its *end* is what
+                most of the line is painted in. `sky-500`/`cyan-400` measured
+                2.6:1 and 1.8:1 against this mesh — a watermark, not a
+                headline — and large text still needs 3:1. The bright stops
+                are kept for dark, where they measure 7:1 and 13:1.
+
+                `selection:bg-transparent` is the less obvious one. With
+                `bg-clip-text` the gradient *is* the element background and the
+                glyphs are transparent, so a selection highlight paints over
+                the gradient with nothing drawn on top: dragging across the
+                line — or Ctrl+A — erased it into a blank lavender block.
+                Suppressing the highlight here keeps the words on screen,
+                which matters more than the highlight does. */}
+            <span className="bg-gradient-to-br from-brand via-sky-600 to-cyan-600 bg-clip-text text-transparent selection:bg-transparent dark:via-sky-400 dark:to-cyan-300">
               Charge what you owe.
             </span>
           </h1>
@@ -79,9 +105,14 @@ export function Hero() {
               animationDelay: "180ms",
             }}
           >
+            {/* `--color-brand` is a mid-violet in light and a *light* violet in
+                dark, so one foreground cannot serve both: white on the dark
+                scheme's brand measures 2.61:1, which made the page's single
+                conversion target its least readable text. Dark ink on it
+                measures ~8:1. */}
             <Link
               href="/holds"
-              className="rounded-lg bg-brand px-5 py-2.5 text-sm font-medium text-white transition hover:opacity-90"
+              className="rounded-lg bg-brand px-5 py-2.5 text-sm font-medium text-white transition hover:opacity-90 dark:text-[oklch(0.17_0.015_265)]"
             >
               See the live holds
             </Link>
@@ -112,7 +143,7 @@ export function Hero() {
         {/* The proof panel. Deliberately not a product screenshot: a screenshot
             is something we made, and this is something the chain says. */}
         <div
-          className="rounded-2xl border border-line bg-surface-raised/70 p-6 backdrop-blur-sm"
+          className="min-w-0 rounded-2xl border border-line bg-surface-raised/70 p-6 backdrop-blur-sm"
           style={{
             animation: "rise-in var(--motion-slow) var(--ease-out) both",
             animationDelay: "240ms",
@@ -123,9 +154,18 @@ export function Hero() {
             {isPending ? (
               <Shimmer className="h-5 w-16" />
             ) : (
+              /* Explicit foregrounds rather than `text-ok`/`text-bad`. At 12px
+                 those tokens measure 3.6–4.4:1 on their own tinted
+                 backgrounds, so the string announcing that the vault is broken
+                 would have been the least readable text in the panel. The
+                 shared tones in `ui.tsx` have the same shortfall; that is
+                 pre-existing and left alone here rather than re-tuned across
+                 every existing caller in a landing-page change. */
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${
-                  healthy ? "bg-ok/10 text-ok" : "bg-bad/10 text-bad"
+                  healthy
+                    ? "bg-ok/10 text-[oklch(0.42_0.13_150)] dark:text-[oklch(0.78_0.15_150)]"
+                    : "bg-bad/10 text-[oklch(0.45_0.19_25)] dark:text-[oklch(0.78_0.14_25)]"
                 }`}
               >
                 <span className="size-1.5 rounded-full bg-current" />
@@ -175,7 +215,12 @@ export function Hero() {
               reviewer `cast call null`, which fails in a way that looks like
               our contract is missing rather than our config. */}
           {VAULT_ADDRESS ? (
-            <pre className="mt-3 overflow-x-auto rounded-lg border border-line bg-surface p-3 font-mono text-[0.68rem] leading-relaxed text-ink-soft">
+            /* Wraps rather than scrolls, matching `ui.tsx` and `TxStatus.tsx`.
+               A scroll container holding no focusable content is unreachable
+               by keyboard in Firefox and Safari, so the tail of the address
+               would have been unreadable there; wrapping sidesteps that and
+               keeps the whole command copyable in one selection. */
+            <pre className="mt-3 rounded-lg border border-line bg-surface p-3 font-mono text-[0.68rem] leading-relaxed break-all whitespace-pre-wrap text-ink-soft">
               {`cast call ${VAULT_ADDRESS} \\\n  'solvency()(uint256,uint256,bool)'`}
             </pre>
           ) : null}
@@ -198,9 +243,17 @@ function MeshBackground() {
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
       <div className="absolute inset-0 bg-gradient-to-br from-sky-50 via-surface to-indigo-50 dark:from-[oklch(0.21_0.055_255)] dark:via-[oklch(0.17_0.03_262)] dark:to-[oklch(0.19_0.05_275)]" />
 
+      {/* A literal light violet rather than `var(--color-brand)`, and dimmer.
+          This pool's centre lands at roughly (17%, 2%) — directly under the
+          badge and the opening lines — and in light mode the brand token is a
+          *mid-dark* violet, so at its falloff `text-ink-soft` measured
+          2.6–3.6:1 there against the 4.5:1 it needs. Fixing the lighting is
+          better than promoting the copy to `text-ink`, which would flatten the
+          hierarchy the soft tone exists to create. In dark the chosen value is
+          within a hair of the brand token, so that scheme is unchanged. */}
       <div
-        className="absolute -top-1/4 -left-[10%] size-[55%] rounded-full opacity-45 blur-[110px] dark:opacity-35"
-        style={{background: "radial-gradient(circle, var(--color-brand) 0%, transparent 70%)"}}
+        className="absolute -top-1/4 -left-[10%] size-[55%] rounded-full opacity-25 blur-[110px] dark:opacity-35"
+        style={{background: "radial-gradient(circle, oklch(0.72 0.12 285) 0%, transparent 70%)"}}
       />
       <div
         className="absolute -right-[12%] -bottom-[18%] size-[48%] rounded-full opacity-30 blur-[100px] dark:opacity-25"

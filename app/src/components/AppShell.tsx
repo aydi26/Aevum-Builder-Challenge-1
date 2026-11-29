@@ -126,7 +126,12 @@ function WalletConnectNote() {
     <p className="mt-3 max-w-prose">
       Connecting uses whatever wallet this browser has installed. The WalletConnect QR option is
       switched off because it needs a project id from cloud.reown.com — set{" "}
-      <span className="font-mono">NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID</span> to turn it on. It is
+      {/* `break-all` because a 36-character monospace token is unbreakable by
+          default, and its min-content width then becomes the floor for every
+          ancestor up to the page: this one made the whole app scroll sideways
+          by 44px at 320px and 4px at 360px, on every route. */}
+      <span className="font-mono break-all">NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID</span> to turn it
+      on. It is
       left out rather than stubbed so the relay is never called with a placeholder id, which is a
       console error on every page load and nothing else.
     </p>
@@ -157,8 +162,9 @@ function VaultBanner() {
             </>
           ) : (
             <>
-              Set <span className="font-mono">NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS</span>, or run{" "}
-              <span className="font-mono">contracts/script/Deploy.s.sol</span> so the deployment
+              Set <span className="font-mono break-all">NEXT_PUBLIC_PREAUTH_VAULT_ADDRESS</span>, or
+              run <span className="font-mono break-all">contracts/script/Deploy.s.sol</span> so the
+              deployment
               registry names one.
             </>
           )}
