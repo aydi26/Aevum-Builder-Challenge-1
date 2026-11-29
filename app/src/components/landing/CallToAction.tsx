@@ -27,9 +27,8 @@ export function CallToAction() {
           Open a hold, then take less than you reserved
         </h2>
         <p className="mx-auto mt-4 text-base leading-relaxed text-ink-soft">
-          The whole lifecycle runs on Aevum testnet right now. Read it first — every number on this
-          site is one <span className="font-mono text-sm">eth_call</span> from being checked — then
-          connect a wallet only when you want to move something.
+          The whole lifecycle runs on Aevum testnet right now. Read it with no wallet; connect one
+          only when you want to move something.
         </p>
 
         <div className="mt-9 flex flex-wrap items-center justify-center gap-3">
@@ -49,8 +48,8 @@ export function CallToAction() {
         </div>
 
         <p className="mt-8 text-xs leading-relaxed text-ink-soft">
-          Testnet only. tUSD8 is a test token with no value, nothing here is deployed to any
-          mainnet, and nothing has been audited. Gas is paid in tQDAY, a separate balance.
+          Testnet only, unaudited, no mainnet. tUSD8 has no value, and gas is tQDAY — a separate
+          balance, from the faucet in the header.
         </p>
       </div>
     </Reveal>

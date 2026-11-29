@@ -18,7 +18,7 @@ const STEPS: readonly {number: string; title: string; body: string; icon: ReactN
   {
     number: "01",
     title: "Authorize",
-    body: "The payer escrows tUSD8 into the vault under a mandatory expiry, naming the merchant. The funds leave the payer's balance — this is the step an allowance cannot do.",
+    body: "The payer escrows tUSD8 under a mandatory expiry, naming the merchant. The funds leave their balance — the step an allowance cannot do.",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="size-7">
         <path
@@ -32,7 +32,7 @@ const STEPS: readonly {number: string; title: string; body: string; icon: ReactN
   {
     number: "02",
     title: "Capture",
-    body: "The merchant takes only what is owed, in part or in full, more than once if needed — and strictly before the expiry. After it, capture is barred and only the payer can be paid.",
+    body: "The merchant takes only what is owed, as many times as needed, strictly before the expiry. After it, capture is barred and only the payer can be paid.",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="size-7">
         <path
@@ -46,7 +46,7 @@ const STEPS: readonly {number: string; title: string; body: string; icon: ReactN
   {
     number: "03",
     title: "Void, close or expire",
-    body: "Everything un-captured goes back to the payer: the merchant can void early, close and refund the remainder in one transaction, or let it lapse — after which anyone can return it.",
+    body: "Everything un-captured goes back: void early, close and refund in one transaction, or let it lapse — after which anyone at all can return it.",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className="size-7">
         <path
@@ -74,7 +74,7 @@ export function HowItWorks() {
             How a hold works
           </h2>
           <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-ink-soft">
-            Three operations, and a guarantee at the end of each one.
+            Three operations, each with a guarantee.
           </p>
         </div>
 

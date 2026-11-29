@@ -113,7 +113,7 @@ export function LiveConsole() {
             {readable || isPending ? (
               <p className="text-xs leading-relaxed text-ink-soft">
                 <span className="font-medium text-ink">balance ≥ owed, in every block.</span> The
-                vault never lends out what it holds, so for this one the two are always equal.
+                vault never lends out what it holds, so the two are always equal.
               </p>
             ) : (
               /* Without this the rows shimmer forever and the reader is left

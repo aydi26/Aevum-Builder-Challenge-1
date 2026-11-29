@@ -92,6 +92,19 @@
     yellow page — the same mismatch that made the whole app unreadable in
     light mode once already, in the other direction.
   */
+  /*
+    The canvas rides the same ramp as the header.
+
+    The flat declaration comes first as the fallback: `color-mix` in `oklab`
+    needs Chrome 111 / Safari 16.2 / Firefox 113, and where it is missing the
+    whole declaration is dropped rather than misrendered, leaving a page that
+    is simply yellow at the top instead of one with a broken background.
+
+    `--landing-ramp` is written by `AppShell` from the gradient section's own
+    box, so the canvas, the header and the gradient are the same mix at every
+    scroll position — the overscroll area can never contradict the half of the
+    page the reader is looking at.
+  */
   :root.landing,
   :root.landing body {
     background-color: #ffde21;
@@ -99,13 +112,14 @@
     color-scheme: light;
   }
 
-  /* The landing ramps from yellow to near-black and stays there, so the canvas
-     has to follow or the overscroll area contradicts the half of the page the
-     reader is actually looking at. `AppShell` toggles this from the same
-     scroll read that inverts the header, so the two can never disagree. */
+  :root.landing,
+  :root.landing body {
+    background-color: color-mix(in oklab, #ffde21, #0a0a0a calc(var(--landing-ramp, 0) * 100%));
+  }
+
+  /* Only the two properties that cannot be interpolated. */
   :root.landing.landing-dark,
   :root.landing.landing-dark body {
-    background-color: #0a0a0a;
     color: #e8e0d4;
     color-scheme: dark;
   }
