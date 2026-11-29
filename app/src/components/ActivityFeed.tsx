@@ -6,6 +6,7 @@ import {blockLink, txLink} from "@/lib/contracts";
 import {useHold8Activity} from "@/lib/useHold8Activity";
 
 import {summarizeHold8Event} from "./TxStatus";
+import {StaggerList} from "./motion";
 import {
   Card,
   EmptyState,
@@ -114,12 +115,24 @@ export function ActivityFeed({
           )
         ) : null
       ) : (
-        <ol className="divide-y divide-line">
-          {events.map((event) => (
-            <li
-              key={`${event.transactionHash}:${event.logIndex}`}
-              className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5 first:pt-0"
-            >
+        /* The feed polls, so rows arrive while someone is looking at the page,
+           and a capture landing is the most interesting thing this screen can
+           show. `StaggerList` keys on the log's identity so only genuinely new
+           rows get the highlight — an index would mark every row as new the
+           moment one is prepended. */
+        /* The arbitrary variant restores the `first:pt-0` the old `<li>`
+           carried. The row's padding now lives on an inner element, so the
+           tight top edge under the heading has to be reached through
+           `StaggerList`'s structure — which the fix above deliberately made
+           stable, so this selector cannot silently stop matching. */
+        <StaggerList
+          as="ol"
+          className="divide-y divide-line [&>li:first-child>div>div]:pt-0"
+          items={events}
+          itemKey={(event) => `${event.transactionHash}:${event.logIndex}`}
+        >
+          {(event) => (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2.5">
               <Pill tone={EVENT_TONES[event.name]}>{event.name}</Pill>
               <span className="min-w-0 flex-1 text-xs text-ink-soft">
                 {summarizeHold8Event(event)}
@@ -141,9 +154,9 @@ export function ActivityFeed({
               >
                 {shortenHex(event.transactionHash, 8, 6)} ↗
               </a>
-            </li>
-          ))}
-        </ol>
+            </div>
+          )}
+        </StaggerList>
       )}
 
       <Note>
