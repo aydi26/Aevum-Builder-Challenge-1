@@ -14,7 +14,7 @@
     "viem": "^2.21.54"
   },
   "devDependencies": {
-    "@types/node": "^22.10.2",
+    "@types/node": "^26.6.11",
     "typescript": "^5.7.2"
   }
 }
