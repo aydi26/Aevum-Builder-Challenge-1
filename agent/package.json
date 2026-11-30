@@ -11,7 +11,7 @@
   "dependencies": {
     "@aevum/sdk": "workspace:*",
     "dotenv": "^16.4.7",
-    "viem": "^2.21.54"
+    "viem": "^2.58.8"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
