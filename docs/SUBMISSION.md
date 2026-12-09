@@ -8,7 +8,7 @@
 
 ## 1. Technical deliverables
 
-- [ ] **Public GitHub repo** — ⚠️ **the repository is still PRIVATE.** MIT licence present and now detected by GitHub (`LICENSE` ✅). Flipping visibility is the one blocking item left and is the owner's call.
+- [ ] **Public GitHub repo** — ⚠️ **still PRIVATE, and still the one blocking item.** MIT licence present and detected by GitHub (`LICENSE` ✅). Two things have to happen together: flip visibility, **and** make sure `main` is the branch that carries the work — the default branch is what a judge lands on, and the Fiducia rename plus the whole landing page lived only on `feat/landing-sections` for a while. Both are the owner's call.
 - [x] **Aevum integration evidence** — vault deployed and source-verified; address, deploy tx and seven seeded holds in `README.md` -> "Testnet deployment"; all 17 transactions in `docs/DEMO-SCRIPT.md`, each checked with `cast receipt` before being written down
 - [x] **Live deployment** — satisfied by the runnable-script option: `forge test -vv`, the keyless `cast call` commands in the README, and `contracts/script/{Deploy,SeedDemo,SweepExpired}.s.sol`. A **hosted URL is still missing**; `docs/DEPLOY-VERCEL.md` is the checklist for one
 - [x] All code written **inside the build window** (16 Nov – 11 Dec). Git history is the proof, in small real increments rather than one squashed drop.
@@ -23,7 +23,8 @@
 - [x] Integration depth doc: how each QDay/Aevum technology is used, API examples, known constraints, roadmap (`docs/AEVUM.md` ✅, `README.md` → "Aevum features used" ✅)
 - [x] Machine-readable description so an agent can use the contract from one file (`llms.txt` ✅ — includes the full per-method revert matrix)
 - [x] **Written dev feedback to QDay** (`docs/FRICTION-LOG.md` ✅ — nine frictions with root causes, plus concrete asks)
-- [ ] 3–5 min video pitch + demo (required if we reach top 5; record it anyway — it sharpens the narrative)
+- [x] **Narrated demo video, ~3 min** — cut and ready to upload. Every frame is the real app against chain 44005 (including a live `authorize` of 0.60 tUSD8 and a live partial `capture` of 0.42, hold #23) or real `forge` output; nothing is mocked or re-enacted. The spoken script is the one artifact that has to stay in step with the numbers below — if `pnpm verify` ever fails, the video is wrong too.
+- [x] **A judge-facing entry point** — [`JUDGE.md`](../JUDGE.md) at the repository root: the 90-second keyless check, the 10-minute cloned check, the seven criteria mapped to artifacts, and the two claims most worth a reviewer's scepticism stated before they find them.
 
 ---
 
@@ -75,6 +76,7 @@ Run on a machine that has never seen the repo:
 git clone --recurse-submodules <repo> && cd <repo>
 cp .env.example .env     # fill PRIVATE_KEY (testnet key only)
 pnpm install             # must precede any forge command — OZ resolves from node_modules
+pnpm verify              # asserts every published number against the live chain
 pnpm check:network       # confirms chain 44005 + tUSD8 decimals
 forge test -vv           # 240 tests; the 9 scenario logs read as English
 pnpm build               # builds @aevum/sdk; typecheck depends on it
