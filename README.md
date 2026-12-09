@@ -2,9 +2,16 @@
 
 **An escrowed payment hold for tUSD8 on the Aevum testnet: authorize a hold under a mandatory expiry, capture part or all of it, and every un-captured unit returns to the payer on void, close or expiry.**
 
-[llms.txt](./llms.txt) (machine-readable contract reference) · [**vault on the explorer**](https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369) (source-verified) · [MCP server](./mcp/README.md) · [guardrail run](./proof/mandate/table.txt) · app — _runs locally, not hosted_
+[**For judges → JUDGE.md**](./JUDGE.md) · [llms.txt](./llms.txt) (machine-readable contract reference) · [**vault on the explorer**](https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369) (source-verified) · [MCP server](./mcp/README.md) · [guardrail run](./proof/mandate/table.txt) · app — _runs locally, not hosted_
 
 Built for [Aevum Builder Challenge #1](https://qday.io/builder-challenge). Testnet only; tUSD8 is a test token with no value. MIT licensed.
+
+**Every number on this page is asserted, not quoted.** `pnpm verify` re-checks
+all of them — the deployed bytecode size, the revert count, the solvency
+identity, the committed guardrail run — against the live chain in about ten
+seconds, with no key and no wallet, and exits non-zero on the first mismatch. If
+a figure here has gone stale, that command is how you find out rather than
+taking our word for it.
 
 ## At a glance
 
@@ -62,6 +69,24 @@ pnpm --filter @aevum/sdk build
 ```
 
 Three commands, and each earns its place. `--recurse-submodules` because `forge-std` is a submodule. `pnpm install` before any `forge` command, because the OpenZeppelin remapping resolves out of `node_modules`. And the SDK build because the agent, the MCP server and the workspace typecheck all import `@aevum/sdk` from its compiled `dist/` — without it they fail with `ERR_MODULE_NOT_FOUND`, and the typecheck failure in particular masquerades as a real type error in `agent/src/worker.ts`. It takes about 16 seconds. (Steps 4 and 6 below run it for you; steps 2 and 3, and `pnpm typecheck`, do not.)
+
+### 0. Check this page before you read it
+
+```bash
+pnpm verify
+```
+
+Ten seconds, no key and no wallet. It reads the vault off chain 44005 and
+asserts the figures printed below against it — the 8,974-byte runtime, the 22
+named reverts, `balance == owed`, `authorized == captured + returned + held`,
+and the nine mandate boundaries in [`proof/mandate/`](./proof/mandate/) with
+seven of them really reverted, each for the error it advertised. One pass line
+per claim, non-zero exit on the first that has drifted.
+
+The deployed-bytecode size is the sharpest line in that output: it can only
+match if the contract answering on chain 44005 is the one these files compile
+to. (Run `forge build` first and the compiled ABI is checked too; without it
+that line reports SKIP rather than quietly passing.)
 
 ### 1. The contract, in scenario tests
 

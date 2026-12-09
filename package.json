@@ -10,6 +10,7 @@
   },
   "scripts": {
     "check:network": "tsx scripts/check-network.ts",
+    "verify": "tsx scripts/verify-claims.ts",
     "agent:dry-run": "tsx agent/src/worker.ts",
     "agent": "tsx agent/src/worker.ts",
     "demo:mandate": "tsx agent/src/demo-mandate.ts",
