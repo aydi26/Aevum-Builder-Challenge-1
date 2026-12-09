@@ -62,19 +62,6 @@ export function useNowSeconds(intervalMs = 1_000): bigint {
   return now;
 }
 
-/**
- * `true` once the component has mounted in the browser.
- *
- * Anything derived from the wall clock has to wait for this, or the server's
- * HTML and the client's first render disagree and React throws a hydration
- * error over a word like "ago".
- */
-export function useMounted(): boolean {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-  return mounted;
-}
-
 /** `datetime` attribute value for a `<time>` element. */
 export function isoFromUnix(seconds: bigint): string {
   const ms = Number(seconds) * 1000;
