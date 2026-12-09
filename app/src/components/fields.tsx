@@ -6,7 +6,6 @@ import {
   formatExpiry,
   formatTusd8,
   FiduciaExpiryError,
-  labelTusd8,
   nowSeconds,
   TUSD8,
   tusd8,
@@ -323,9 +322,4 @@ export function ExpiryField({
       </Note>
     </div>
   );
-}
-
-/** Shared copy for the "you are about to escrow real tokens" line. */
-export function escrowNote(amount: bigint): string {
-  return `${labelTusd8(amount)} leaves your wallet now and sits in the vault until it is captured, voided or expires.`;
 }

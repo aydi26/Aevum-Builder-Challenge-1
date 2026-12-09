@@ -60,6 +60,28 @@ const nextConfig: NextConfig = {
       ...config.resolve.alias,
       ...Object.fromEntries(UNUSED_OPTIONAL_PEERS.map((id) => [id, false])),
     };
+
+    /**
+     * One upstream warning, silenced deliberately rather than left to scroll
+     * past every real one.
+     *
+     * `wagmi/chains` re-exports viem's whole chain list, which includes
+     * `tempo`, whose config reaches `ox/tempo` — and that module does a
+     * computed `require()` webpack cannot trace, so webpack reports
+     * "Critical dependency: the request of a dependency is an expression".
+     * The code is unreachable here: our only chain is Aevum testnet, declared
+     * in `src/lib/wagmi.ts`, and nothing in the bundle ever constructs a Tempo
+     * client. Scoped to that one module and that one message so a genuine
+     * critical-dependency warning in our own code still surfaces.
+     */
+    config.ignoreWarnings = [
+      ...(config.ignoreWarnings ?? []),
+      {
+        module: /node_modules[\\/].*[\\/]ox[\\/]_esm[\\/]tempo[\\/]/,
+        message: /Critical dependency: the request of a dependency is an expression/,
+      },
+    ];
+
     return config;
   },
 
