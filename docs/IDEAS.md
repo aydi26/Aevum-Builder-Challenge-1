@@ -61,6 +61,37 @@
 > almost all of them built. Invoice / escrow / paylink is comparably crowded
 > (~25), Confirmation of Payee ~8, streaming/payroll ~5.
 >
+> ---
+>
+> ### Re-scanned 9 December 2026, on a much wider sample
+>
+> The 27 Nov pass looked at the repositories we happened to know about. This one
+> enumerated the field through the GitHub search API instead — every repository
+> that names the challenge, created inside the build window — and pulled each
+> README down to classify it. **329 repositories**, of which **317** mention
+> `tUSD8` or chain `44005` in their own words, so the sample is the real field
+> rather than a convenience sample.
+>
+> | Theme | Repositories |
+> |---|---:|
+> | Agent spend mandates / budgets | 166 |
+> | Invoices, receipts, pay links | 109 |
+> | Escrow / milestones | 78 |
+> | Confirmation of Payee | 61 |
+> | Subscriptions, streaming, payroll | 18 |
+> | Post-quantum / ZK | 14 |
+>
+> Searching all 329 READMEs for the primitive — `function capture`,
+> `captureAndClose`, `partial capture`, `authoriz(e|ation) hold`, `pre-?authoriz`
+> — returns **exactly one repository: this one.** The 27 Nov conclusion survives
+> a sample five times larger and two weeks later, and the shape of the field is
+> unchanged: the mandate cluster is now demonstrably the most crowded thing in
+> the challenge, at roughly half of all entries.
+>
+> What this still is not: evidence about the wider ecosystem. The correction at
+> the top of this file stands, and the Commerce Payments Protocol remains the
+> prior art that matters.
+>
 > **Consequence for the pitch.** Lead with the hold lifecycle: an escrowed hold, a
 > mandatory expiry, partial capture, and void / close / expiry returning every
 > un-captured unit. Present the mandate as the safety control governing *who may
