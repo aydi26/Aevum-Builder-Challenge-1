@@ -73,22 +73,29 @@ sequenceDiagram
     autonumber
     actor Merchant
     participant V as PreAuthVault
-    participant A as Agent (deterministic worker)
+    participant A as Agent
+    Note over A: deterministic worker, no model in the loop
 
-    Merchant->>V: grantMandate(agent, perCapture=50, total=500, expiry)
+    Merchant->>V: grantMandate(agent, perCaptureCap, totalCap, expiry)
+    V-->>Merchant: MandateGranted
     loop every poll interval
-        A->>V: read open holds for merchant
+        A->>V: read the merchant's open holds
         A->>V: capture(id, amount)
-        alt within caps, not expired, not revoked
-            V-->>A: HoldCaptured + MandateSpent
-        else over cap / expired / revoked
-            V-->>A: revert MandateCapExceeded
-            Note over A: agent logs the refusal; no funds move
+        alt inside both caps, before both expiries, not revoked
+            V-->>A: HoldCaptured, and spent grows by amount
+        else over the per-capture cap
+            V-->>A: revert ExceedsPerCaptureCap(amount, cap)
+        else over the lifetime cap
+            V-->>A: revert ExceedsTotalCap(spent + amount, cap)
+        else past the mandate expiry
+            V-->>A: revert MandateHasExpired(expiry, now)
         end
+        Note over A: a refusal moves no funds, and is logged with its name
     end
     Merchant->>V: revokeMandate(agent)
+    V-->>Merchant: MandateRevoked
     A->>V: capture(id, amount)
-    V-->>A: revert MandateRevoked
+    V-->>A: revert MandateIsRevoked(merchant, agent)
 ```
 
 ## State machine

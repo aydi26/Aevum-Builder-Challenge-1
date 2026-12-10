@@ -259,6 +259,29 @@ async function main(): Promise<void> {
     skip("ABI counts", "run `forge build` first, then `pnpm verify` checks these too");
   }
 
+  // ── the prose cannot name a revert the contract does not have ──────────
+  //
+  // Worth a check of its own because the failure is silent and convincing:
+  // `docs/ARCHITECTURE.md` carried a diagram promising `MandateCapExceeded`
+  // and `MandateSpent` for weeks. Neither has ever existed. A reader checking
+  // the documentation against the ABI finds the gap in a minute; a reader
+  // trusting the documentation is simply misled.
+  const prose = ["README.md", "JUDGE.md", "docs/ARCHITECTURE.md", "docs/SPEC-PREAUTH.md"]
+    .map((name) => join(ROOT, name))
+    .filter(existsSync)
+    .map((path) => readFileSync(path, "utf8"))
+    .join("\n");
+  const claimed = new Set([...prose.matchAll(/\brevert ([A-Z][A-Za-z0-9]+)/g)].map((m) => m[1]));
+  // Errors reachable through the vault but owned by someone else.
+  const inherited = new Set(["ReentrancyGuardReentrantCall", "SafeERC20FailedOperation"]);
+  const scripted = uniqueIn(join(ROOT, "contracts/script"), /^\s*error ([A-Za-z0-9_]+)/gm);
+  const phantom = [...claimed].filter(
+    (name) => !errors.has(name) && !inherited.has(name) && !scripted.has(name),
+  );
+  phantom.length === 0
+    ? pass("no invented reverts in the prose", `${claimed.size} named, all real`)
+    : fail("no invented reverts in the prose", `not in the ABI: ${phantom.join(", ")}`);
+
   // ── the mandate guardrail run is committed, not described ──────────────
   const table = join(ROOT, "proof/mandate/table.txt");
   if (!existsSync(table)) {

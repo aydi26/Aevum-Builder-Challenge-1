@@ -135,12 +135,6 @@ function sameAddress(a: Address, b: Address): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }
 
-/** `amount - captured` while `Active`, else zero — what `remaining()` returns. */
-export function remainingOf(hold: HoldSnapshot): bigint {
-  if (hold.state !== HoldState.Active) return 0n;
-  return hold.amount - hold.captured;
-}
-
 /**
  * What a mandate still allows in a single call: `min(perCaptureCap, totalCap -
  * spent)`, or zero if it is revoked, expired or exhausted.

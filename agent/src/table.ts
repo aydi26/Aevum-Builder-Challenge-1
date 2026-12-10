@@ -113,11 +113,6 @@ export function renderKeyValues(pairs: readonly (readonly [string, string])[]): 
   return pairs.map(([k, v]) => (k === "" && v === "" ? "" : `${pad(k, width, "left")}  ${v}`.trimEnd()));
 }
 
-/** A horizontal rule as wide as the widest of `lines`. For section breaks. */
-export function ruleFor(lines: readonly string[], char = H): string {
-  return char.repeat(Math.max(0, ...lines.map(displayWidth)));
-}
-
 /** A horizontal rule of an explicit width. */
 export function rule(width: number, char = H): string {
   return char.repeat(Math.max(0, width));

@@ -364,13 +364,15 @@ export function simulateCapture(
   });
 }
 
-/** `void(id)` as `caller`. */
-export function simulateVoid(
-  client: Reader,
-  args: {vault: Address; caller: Address; id: bigint},
-): Promise<SimResult> {
-  return simulateAs(client, {vault: args.vault, caller: args.caller, method: "void", args: [args.id]});
-}
+/*
+ * There is no `simulateVoid` here, and that is the point rather than an
+ * omission. `void` is merchant-only — the vault answers an agent with
+ * `NotMerchant`, which `proof/mandate/table.txt` records as a real reverted
+ * transaction — so a worker that is capture-only can never reach it. A helper
+ * for it would be a simulation of something this process is structurally
+ * forbidden from doing, which is a worse kind of dead code than an unused
+ * function: it suggests the capability exists.
+ */
 
 /** `reclaim(id)` as `caller`. */
 export function simulateReclaim(

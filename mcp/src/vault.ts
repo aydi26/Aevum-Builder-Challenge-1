@@ -494,10 +494,6 @@ export async function readFeeHints(ctx: VaultContext): Promise<FeeHints> {
   };
 }
 
-export function blockExplorerTx(hash: Hex, explorerUrl: string): string {
-  return explorer.tx(hash, explorerUrl);
-}
-
 export function sameAddress(a: Address, b: Address): boolean {
   return a.toLowerCase() === b.toLowerCase();
 }

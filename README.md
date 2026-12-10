@@ -266,6 +266,35 @@ The merchant console and payer view read live chain state. `pnpm typecheck` depe
 
 ## How the hold works
 
+```mermaid
+flowchart LR
+    P(["Payer"])
+    M(["Merchant"])
+    A(["Agent, under a mandate"])
+    W(["Anyone at all"])
+
+    subgraph vault ["PreAuthVault — no owner, no pause, no upgrade, no sweep"]
+        H["One hold<br/>amount · captured · mandatory expiry"]
+    end
+
+    P ==>|"authorize — the tUSD8 leaves the wallet.<br/>This is the part an allowance cannot do."| H
+    P -->|"increaseAuthorization — the hold grows,<br/>rather than a second one being opened"| H
+
+    H ==>|"capture — part of it, more than once,<br/>strictly before the expiry"| M
+    H -->|"captureAndClose — merchant only:<br/>take what is owed and close"| M
+
+    H ==>|"void · captureAndClose · reclaim —<br/>every unit never captured, always"| P
+
+    A -.->|"capture only, and only on its own<br/>merchant's holds: per-capture cap,<br/>lifetime cap, hard expiry, instant revocation"| H
+    W -.->|"reclaim, once the expiry has passed.<br/>The money still goes to the payer."| H
+```
+
+**Those are the only two destinations.** Money leaving a hold reaches its recorded
+`payer` or its recorded `merchant` and nowhere else — not the deployer, not an
+agent, not a fee address, because there is no code that could send it to one.
+The thick arrows are the three card-rail operations; everything else on the
+diagram is a bound on who may pull them.
+
 A payer calls `authorize(merchant, amount, expiry)`. The vault pulls the tUSD8 in with `transferFrom`, credits the hold with **what actually arrived**, and the hold is `Active`. Expiry is mandatory: it must be in the future and no further out than `MAX_HOLD_DURATION`, which is 30 days.
 
 `Active` is the only mutable state. While a hold is active and before its expiry:
@@ -283,7 +312,7 @@ The storage layout, the six numbered invariants and the complete revert matrix a
 
 ## The agent mandate
 
-A merchant calls `grantMandate(agent, perCaptureCap, totalCap, expiry)`. From then on that agent may call `capture` and `captureAndClose` on that merchant's holds, and nothing else. Four controls bound it, all checked on-chain in the same code path that moves the tokens:
+A merchant calls `grantMandate(agent, perCaptureCap, totalCap, expiry)`. From then on that agent may call `capture` on that merchant's holds, and nothing else — **not `captureAndClose`**, which reverts `AgentMayNotClose` for anyone who is not the merchant, and not `void`, which reverts `NotMerchant`. Four controls bound what it can draw, all checked on-chain in the same code path that moves the tokens:
 
 | Control | Enforcement | Revert |
 |---|---|---|

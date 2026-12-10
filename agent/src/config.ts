@@ -64,17 +64,6 @@ export function loadEnvUpwards(from: string = process.cwd()): string | undefined
                          DEPLOYED ADDRESSES
 //////////////////////////////////////////////////////////////*/
 
-/**
- * The live Aevum testnet vault, from the SDK rather than re-literalled here.
- *
- * `@aevum/sdk` owns this: it exports `PREAUTH_VAULT`, `AEVUM_DEPLOYMENTS` and
- * `resolveVaultAddress` precisely so that every consumer agrees about which
- * contract it is talking to. A second copy of the address in this file would be
- * a second thing to forget on a redeploy, which is the failure the SDK's
- * constant exists to prevent.
- */
-export const FALLBACK_VAULT: Address = resolveVaultAddress() as Address;
-
 /** Block the vault was deployed in — the floor for any log backfill. */
 export const FALLBACK_DEPLOY_BLOCK = AEVUM_DEPLOYMENTS[AEVUM_CHAIN_ID].block;
 
