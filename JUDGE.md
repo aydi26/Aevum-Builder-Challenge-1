@@ -7,6 +7,7 @@ the same contract that moves the money.**
 
 | | |
 |---|---|
+| **Live app** | **[fiducia-aevum.vercel.app](https://fiducia-aevum.vercel.app)** — reads the vault with no wallet; connect one on chain 44005 to act |
 | **Vault, source-verified** | [`0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369`](https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369) · chain 44005 |
 | **Read the whole contract in one file** | [`llms.txt`](./llms.txt) — every method, every named revert, machine-readable |
 | **The full argument** | [`README.md`](./README.md) |
@@ -73,7 +74,7 @@ Then, in rising order of what they prove:
 | `forge test -vv` | `240 tests passed, 0 failed`, and nine of them print the money as English | nothing |
 | `pnpm check:network` | chain `44005`, `tUSD8.decimals() == 6`, live supply — asserted, not quoted | network only |
 | `pnpm demo:mandate` | the nine-boundary guardrail run, re-executed against the live vault | a funded key |
-| `pnpm dev` | the app at `localhost:3000` | network only to read |
+| `pnpm dev` | the app at `localhost:3000` — same thing as the hosted one, against the same vault | network only to read |
 
 `forge test -vv` is the fastest way to judge the primitive, because the scenario
 suite prints what happened in plain language:
@@ -109,7 +110,7 @@ restatement of the claim.
 | | Criterion | Where it is earned |
 |---:|---|---|
 | **20** | Innovation & originality | The hold lifecycle — `authorize` / `capture` / `void`, with **partial capture** — is what no other submission in this field builds. Read §4 before scoring this: the state machine is **not** novel in the wider ecosystem and [`README.md` → Prior work](./README.md#prior-work) says so in detail. What is unclaimed elsewhere is the combination: the mandate as a hold-state invariant inside the escrow, permissionless release after expiry, and none of it existing on Aevum. |
-| **15** | UX & presentation | `app/` — payer and merchant consoles over the live vault. Every action shows idle → signing → pending → confirmed with a clickable explorer link, and every refusal is rendered from its named revert into a sentence (`humanizeTxError`), so a user is told *which rule* stopped them. Disabled buttons carry their reason. **Not currently hosted** — see §5. |
+| **15** | UX & presentation | [**fiducia-aevum.vercel.app**](https://fiducia-aevum.vercel.app) — payer and merchant consoles over the live vault, hosted, no wallet needed to read. Every action shows idle → signing → pending → confirmed with a clickable explorer link, and every refusal is rendered from its named revert into a sentence (`humanizeTxError`), so a user is told *which rule* stopped them. Disabled buttons carry their reason — "Only 0.18 tUSD8 is left on this hold, but the capture asks for 0.42", not a greyed-out box. |
 | **15** | Technical quality & integration | 240 tests: unit, adversarial, 10 fuzz properties at 256 runs, 14 stateful invariants. **100 % of lines, statements, branches and functions** on the vault (`forge coverage`: 159/159, 184/184, 40/40, 25/25). `paris` EVM target for the CDK node, chunked `eth_getLogs` with explicit bounds, receipt handling that distinguishes *unknown* from *failed*. Plus [`packages/aevum-sdk`](./packages/aevum-sdk) and a 14-tool [MCP server](./mcp/README.md). |
 | **15** | Real-world utility | The gap is measured, not asserted: Visa moved $17T across 329B transactions on three operations; stablecoins moved $28T on one. Visa's own framework gives a lodging authorization 30 days to clear. Sources are linked in [`README.md` → The problem](./README.md#the-problem). The target users are named — hotels, fuel, marketplaces, agent budgets — and each maps to a scenario test. |
 | **15** | Safety, trust & controls | **Zero admin functions over funds** in 8,974 bytes: no owner, no pause, no upgrade, no sweep. Money can only ever reach a hold's recorded `payer` or `merchant`. 22 named reverts across 20 external functions, all published in [`llms.txt`](./llms.txt). Mandates are capped per-capture, capped cumulatively, hard-expiring and instantly revocable — checked in the one code path that moves money. The agent is a deterministic worker with no model in the loop, so there is no prompt-injection surface to defend; we say that rather than claim a resistance we never built. |
@@ -153,10 +154,14 @@ assertion recorded. A suite that has never failed is not evidence that it works.
 - **Unaudited.** No audit, no bug bounty, no formal verification of the
   implementation. The specification is written down; the bytecode is not proven
   against it.
-- **The app is not hosted.** It runs locally against the live vault
-  (`pnpm dev`). Everything the app reads is also readable from the explorer and
-  from the `cast call` commands above, so nothing here is only visible through a
-  UI you would have to trust.
+- **The hosted app has no WalletConnect project id**, so the QR path for mobile
+  wallets is off and only injected wallets (MetaMask, Rabby, Brave) connect.
+  That is a deliberate absence rather than a broken feature: a placeholder id
+  makes every page view fire a failing request to the WalletConnect relay, and
+  two console errors on a page that works read worse than one missing button.
+  Everything the app reads is also readable from the explorer and from the
+  `cast call` commands above, so nothing here is only visible through a UI you
+  would have to trust.
 - **`MAX_HOLD_DURATION` is 30 days**, matching the longest Visa estimated
   authorization. There is no indefinite lock, and no way to extend one past it.
 - Full list, including the ones that would matter at scale:
