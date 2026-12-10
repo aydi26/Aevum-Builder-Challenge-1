@@ -11,7 +11,23 @@
 - [ ] **Public GitHub repo** — ⚠️ **still PRIVATE, and still the one blocking item.** MIT licence present and detected by GitHub (`LICENSE` ✅). Two things have to happen together: flip visibility, **and** make sure `main` is the branch that carries the work — the default branch is what a judge lands on, and the Fiducia rename plus the whole landing page lived only on `feat/landing-sections` for a while. Both are the owner's call.
 - [x] **Aevum integration evidence** — vault deployed and source-verified; address, deploy tx and seven seeded holds in `README.md` -> "Testnet deployment"; all 17 transactions in `docs/DEMO-SCRIPT.md`, each checked with `cast receipt` before being written down
 - [x] **Live deployment** — hosted at **https://fiducia-aevum.vercel.app**, reading the live vault on chain 44005 with no wallet required. Still satisfied twice over by the runnable-script option: `forge test -vv`, the keyless `cast call` commands in the README, and `contracts/script/{Deploy,SeedDemo,SweepExpired}.s.sol`. It is a **preview** deployment, not production: the env gate in `app/src/lib/env.ts` requires every variable to be explicit in production and `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is not set. Getting a free id from cloud.reown.com promotes it and restores the mobile QR path.
-- [x] **Every control exercised against the deployed app** — payer and merchant consoles driven end to end with a real wallet, each write re-read off the chain: `approve`, `authorize` (hold #24, 0.15 tUSD8), partial `capture` (0.05, hold stays Active), `grantMandate`, `revokeMandate`, `void` (0.10 back to the payer, 0 to the merchant), and `solvency()` balancing at the end. Zero console errors on all four routes. `reclaim` was checked as a control but not fired: the only Active-and-expired holds are ids 1, 2, 6 and 7, which this README documents as `Active`, and the permissionless path already has its own transaction in the history (hold #5, sent by an unrelated address).
+- [x] **All nine write paths exercised against the deployed app**, each one clicked in the hosted UI with a real wallet and then re-read off the chain. Zero console errors on any route.
+
+  | Action | What the chain says afterwards |
+  |---|---|
+  | `approve` | allowance granted for exactly the amount asked |
+  | `authorize` | #24 `Active` 0.15, #25 0.05, #26 0.12 — payer's balance really drops |
+  | `increaseAuthorization` | #26 0.12 → **0.16**, payer −0.04, still one id to settle |
+  | `capture` | #24 takes 0.05 of 0.15 and stays `Active` |
+  | `captureAndClose` | #26 `Captured` — merchant +0.06, payer +0.10, one transaction, no refund leg |
+  | `void` | #24 `Voided` — **0.10 to the payer, 0.00 to the merchant** |
+  | `reclaim` | #25 `Reclaimed` after its expiry lapsed, 0.05 to the recorded payer |
+  | `grantMandate` | per-capture 0.02, lifetime 0.04, `revoked=false` |
+  | `revokeMandate` | `revoked=true` |
+
+  `solvency()` reports `balance == owed == 2.25 tUSD8` after all of it, and the seeded holds #1–#7 are untouched and still in the states the README's table claims. The reclaim test opened its own four-minute hold rather than consuming one of those fixtures — the contract only requires `expiry > now`, so a short-lived hold is a legal way to reach that path without spoiling the demo set.
+
+  One honest note from the run: a top-up needs its own ERC-20 allowance, because `increaseAuthorization` pulls tokens exactly like `authorize` does, and the approve control lives in the "Open a hold" form rather than in the top-up panel. The disabled button says so in plain words — *"The vault is approved for 0.00 tUSD8 of your tUSD8. A top-up pulls tokens exactly like authorize does, so approve at least 0.04 tUSD8 first."* — so nobody is stuck, but it is two visits to the page where one would do.
 - [x] All code written **inside the build window** (16 Nov – 11 Dec). Git history is the proof, in small real increments rather than one squashed drop.
 - [x] Testnet only, test tokens only — chain 44005 throughout; nothing points at any mainnet, and `Deploy.s.sol` refuses to broadcast if the chain id is not 44005
 - [x] No malicious code, no attacks on the platform or other participants
