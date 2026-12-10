@@ -40,7 +40,7 @@
 - [x] Integration depth doc: how each QDay/Aevum technology is used, API examples, known constraints, roadmap (`docs/AEVUM.md` ✅, `README.md` → "Aevum features used" ✅)
 - [x] Machine-readable description so an agent can use the contract from one file (`llms.txt` ✅ — includes the full per-method revert matrix)
 - [x] **Written dev feedback to QDay** (`docs/FRICTION-LOG.md` ✅ — nine frictions with root causes, plus concrete asks)
-- [x] **Narrated demo video, ~3 min** — cut and ready to upload. Every frame is the real app against chain 44005 (including a live `authorize` of 0.60 tUSD8 and a live partial `capture` of 0.42, hold #23) or real `forge` output; nothing is mocked or re-enacted. The spoken script is the one artifact that has to stay in step with the numbers below — if `pnpm verify` ever fails, the video is wrong too.
+- [x] **Narrated demo video, ~3 min** — published: https://www.youtube.com/watch?v=OaDPMUO9f0o, and linked from `README.md` and `JUDGE.md` so it is reachable from the repository and not only from the BUIDL page. Every frame is the real app against chain 44005 (including a live `authorize` of 0.60 tUSD8 and a live partial `capture` of 0.42, hold #23) or real `forge` output; nothing is mocked or re-enacted. The spoken script is the one artifact that has to stay in step with the numbers below — if `pnpm verify` ever fails, the video is wrong too.
 - [x] **A judge-facing entry point** — [`JUDGE.md`](../JUDGE.md) at the repository root: the 90-second keyless check, the 10-minute cloned check, the seven criteria mapped to artifacts, and the two claims most worth a reviewer's scepticism stated before they find them.
 
 ---
@@ -209,7 +209,7 @@ Live app        https://fiducia-aevum.vercel.app
 Code            https://github.com/aydi26/Aevum-Builder-Challenge-1
 For judges      https://github.com/aydi26/Aevum-Builder-Challenge-1/blob/main/JUDGE.md
 Vault, verified https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369
-Demo video      <paste the URL here — the only blank on this page>
+Demo video      https://www.youtube.com/watch?v=OaDPMUO9f0o
 ```
 
 ### Tech

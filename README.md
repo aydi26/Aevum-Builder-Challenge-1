@@ -2,7 +2,7 @@
 
 **An escrowed payment hold for tUSD8 on the Aevum testnet: authorize a hold under a mandatory expiry, capture part or all of it, and every un-captured unit returns to the payer on void, close or expiry.**
 
-[**For judges → JUDGE.md**](./JUDGE.md) · [**live app**](https://fiducia-aevum.vercel.app) · [llms.txt](./llms.txt) (machine-readable contract reference) · [**vault on the explorer**](https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369) (source-verified) · [MCP server](./mcp/README.md) · [guardrail run](./proof/mandate/table.txt)
+[**For judges → JUDGE.md**](./JUDGE.md) · [**live app**](https://fiducia-aevum.vercel.app) · [**3-minute demo**](https://www.youtube.com/watch?v=OaDPMUO9f0o) · [llms.txt](./llms.txt) (machine-readable contract reference) · [**vault on the explorer**](https://explorer-test.qday.info/address/0xd50a9e7B9f6e4cE334960b22dcAD80362DE57369) (source-verified) · [MCP server](./mcp/README.md) · [guardrail run](./proof/mandate/table.txt)
 
 Built for [Aevum Builder Challenge #1](https://qday.io/builder-challenge). Testnet only; tUSD8 is a test token with no value. MIT licensed.
 
