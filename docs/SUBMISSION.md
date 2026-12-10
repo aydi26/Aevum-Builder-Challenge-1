@@ -8,7 +8,7 @@
 
 ## 1. Technical deliverables
 
-- [ ] **Public GitHub repo** — ⚠️ **still PRIVATE, and still the one blocking item.** MIT licence present and detected by GitHub (`LICENSE` ✅). Two things have to happen together: flip visibility, **and** make sure `main` is the branch that carries the work — the default branch is what a judge lands on, and the Fiducia rename plus the whole landing page lived only on `feat/landing-sections` for a while. Both are the owner's call.
+- [x] **Public GitHub repo** — public, MIT, detected by GitHub. `main` is the default branch *and* carries the work, which had to happen together: the Fiducia rename and the whole landing page lived only on `feat/landing-sections` for a while, so a judge landing on the default branch would have found a project called something else without the UI the video shows. `main` is now the only remote branch, protected against force-push and deletion, with five required status checks.
 - [x] **Aevum integration evidence** — vault deployed and source-verified; address, deploy tx and seven seeded holds in `README.md` -> "Testnet deployment"; all 17 transactions in `docs/DEMO-SCRIPT.md`, each checked with `cast receipt` before being written down
 - [x] **Live deployment** — hosted at **https://fiducia-aevum.vercel.app**, reading the live vault on chain 44005 with no wallet required. Still satisfied twice over by the runnable-script option: `forge test -vv`, the keyless `cast call` commands in the README, and `contracts/script/{Deploy,SeedDemo,SweepExpired}.s.sol`. It is a **preview** deployment, not production: the env gate in `app/src/lib/env.ts` requires every variable to be explicit in production and `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` is not set. Getting a free id from cloud.reown.com promotes it and restores the mobile QR path.
 - [x] **All nine write paths exercised against the deployed app**, each one clicked in the hosted UI with a real wallet and then re-read off the chain. Zero console errors on any route.
@@ -141,66 +141,14 @@ file a differentiated project into the most crowded shelf.
 
 ### Description
 
-```
-Card rails run on three operations. An authorization reserves funds. A capture
-takes some or all of them, later. A void releases the rest. Stablecoins have
-only the last step, and `transfer()` is that step.
+The body of the BUIDL page is **[`dorahacks-description.md`](./dorahacks-description.md)**,
+kept as its own file rather than quoted here so there is one copy to keep
+true. Paste it into the "Describe your Build" editor, which takes Markdown.
 
-The gap is measurable. Visa moved $17 trillion across 329 billion transactions
-on those three verbs in FY2025; stablecoins moved $28 trillion on one. Visa's
-own framework gives a lodging authorization 30 days to clear. So a hotel cannot
-take a stablecoin deposit, a fuel pump cannot pre-authorize, a marketplace
-cannot hold a buyer's funds while a seller confirms, and an AI agent cannot be
-handed a budget it might not fully spend.
-
-`approve()` is not a hold. An allowance does not stop the payer spending the
-same balance a second later, so the "reserved" money can simply be gone by the
-time the merchant captures. A hold has to move the money.
-
-Fiducia is that primitive, deployed and source-verified on Aevum testnet. A
-payer authorizes a hold under a mandatory expiry and the tUSD8 actually leaves
-their wallet. The merchant captures part of it, or all of it, as many times as
-they like, strictly before the expiry. Every unit never captured goes back to
-the payer — on void, on the capture that closes the hold, or on reclaim after
-expiry, which anyone may trigger and which can only ever pay the recorded
-payer. A payer who loses their key is still made whole.
-
-A merchant can delegate capture to an agent under an on-chain mandate bounded
-by a per-capture cap, a cumulative cap, a hard expiry and instant revocation —
-checked inside the same code path that moves the money, not in a policy
-contract a trusted operator composes. The agent may draw on an authorization
-and never destroy one: captureAndClose is merchant-only and reverts
-AgentMayNotClose, because an agent allowed to close could wipe out a large hold
-with a one-cent capture.
-
-What you can check rather than take on trust:
-
-- 240 tests pass. 100% of lines, statements, branches and functions on the
-  vault. Nine of the tests print the money as English.
-- 14 stateful invariants, proven by injecting seven bugs one at a time and
-  watching each get caught. A suite that has never failed is not evidence.
-- Nine mandate boundaries enforced on the live chain, seven as real reverted
-  transactions carrying the exact error each advertised, hashes committed.
-- 22 named reverts across 20 external functions, all published machine-readable
-  in llms.txt, so a UI can say which rule stopped a capture.
-- Zero admin functions over funds in 8,974 bytes: no owner, no pause, no
-  upgrade, no sweep. Money reaches a hold's payer or its merchant, and there is
-  no third destination in the code.
-- `pnpm verify` re-asserts every number above against the live chain in ten
-  seconds, with no key, and exits non-zero on the first that has drifted.
-
-Honest about prior art: the hold state machine is not novel. Coinbase and Base
-shipped the Commerce Payments Protocol in March 2025 — audited six times, live
-on Base mainnet. If you need a production authorize-and-capture escrow today,
-use that. What is unclaimed elsewhere is the combination: the mandate as a
-hold-state invariant inside the escrow itself, a permissionless release after
-expiry, a specification written before the code, and none of it existing on
-Aevum. The reusable MIT @aevum/sdk and the 14-tool MCP server are the
-ecosystem contribution.
-
-Testnet only. tUSD8 is a test token with no value. Nothing is audited and
-nothing is deployed to any mainnet.
-```
+It answers the five prompts that editor lists — the problem, how it works, key
+features, tech stack, hackathon requirements — and adds the two a reviewer
+asks next: what can be checked rather than taken on trust, and what the prior
+art is.
 
 ### Links
 
