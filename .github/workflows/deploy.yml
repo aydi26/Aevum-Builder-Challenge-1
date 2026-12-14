@@ -249,7 +249,7 @@ jobs:
           curl --fail --show-error --silent --max-time 30 "${DEPLOY_URL}/api/health" | tee /dev/stderr
 
       # Edits one comment in place instead of adding a new one per push.
-      - uses: marocchino/sticky-pull-request-comment@v3
+      - uses: marocchino/sticky-pull-request-comment@v4
         with:
           header: vercel-preview
           message: |
